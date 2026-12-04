@@ -19,6 +19,7 @@ import time
 import numpy as np
 import soundfile as sf
 import torch
+import torch.nn.functional as F
 
 sys.path.insert(0, os.path.dirname(__file__))
 from judge import embed  # noqa: E402
@@ -91,16 +92,78 @@ else:
     torch.save(data, cache)
 print("쌍 수:", {k: len(v) for k, v in data.items()}, flush=True)
 
+# 전화 음질 변형(PHONE_AUG=1): 같은 쌍을 입력·목표 모두 전화 음질로 바꿔 학습·검증에 더한다.
+# 실제 통화 입력에 익숙해지게 하고, 목표도 전화 음질이라 '음질 복원'이 아니라 '감정만 바꾸기'를 배운다.
+phone_data = {"train": [], "val": []}
+if os.environ.get("PHONE_AUG"):
+    pcache = os.path.join(os.environ.get("PHONE_CACHE_DIR", WORK), "aligned_ko_phone.pt")
+    if os.path.exists(pcache):
+        phone_data = torch.load(pcache)
+    else:
+        t0 = time.time()
+        for sp in ("train", "val"):
+            for i, d in enumerate(data[sp]):
+                a, b = feats(phone(load(d["ang"]), 16000)), feats(phone(load(d["neu"]), 16000))
+                phone_data[sp].append(dict(x=a.half(), y=dtw_target(a, b).half(), spk=d["spk"]))
+                if i % 200 == 0:
+                    print(f"전화 음질 특징 {sp} {i}/{len(data[sp])} {time.time() - t0:.0f}s", flush=True)
+        torch.save(phone_data, pcache)
+    print("전화 음질 쌍 수:", {k: len(v) for k, v in phone_data.items()}, flush=True)
+
 # ---------------------------------------------------------------- 학습
-items = lambda sp: [(d["x"].float(), d["y"].float()) for d in data[sp]]
+items = lambda sp: [(d["x"], d["y"]) for d in data[sp] + phone_data.get(sp, [])]  # half로 보관, batches()가 배치마다 float로 복사
 tr, va = items("train"), items("val")
+
+
+# 발음 유지(CONTENT_W>0): 학습 입력 특징을 k-평균으로 묶은 '소리 단위'(K개)를 만들고,
+# 변환 결과가 입력과 같은 소리 단위에 머물도록 교차 엔트로피를 더한다. WavLM 중간층의 군집은 주로 음소를 나타내므로
+# 감정(높낮이·세기·음색)은 바꾸되 '무슨 소리인지'는 지키게 하는 조건이다. 0이면 기존 학습과 같다.
+CW = float(os.environ.get("CONTENT_W", 0))
+if CW:
+    upath = os.path.join(WORK, "units.pt")
+    if os.path.exists(upath):
+        U = torch.load(upath)
+    else:
+        g = torch.Generator().manual_seed(0)
+        X = torch.cat([d["x"].float() for d in data["train"]])
+        X = X[torch.randperm(len(X), generator=g)[:100000]]
+        C = X[torch.randperm(len(X), generator=g)[:200]].clone()
+        for it in range(25):
+            a = torch.cdist(X, C).argmin(1)
+            for k in range(len(C)):
+                if (a == k).any():
+                    C[k] = X[a == k].mean(0)
+        d2 = torch.cdist(X, C) ** 2
+        U = dict(C=C, tau=float(d2.min(1).values.mean()))      # 로짓 크기를 맞추는 온도: 가장 가까운 단위까지 거리² 평균
+        torch.save(U, upath)
+    UC, UCn = U["C"], (U["C"] ** 2).sum(1)
+    print(f"소리 단위 {len(UC)}개, 온도 {U['tau']:.1f}, 발음 유지 가중치 {CW}", flush=True)
+
+
+def unit_logits(f):        # -|f-c|²/τ 에서 프레임마다 같은 |f|²는 소프트맥스에 영향이 없어 뺀다
+    return (2 * f @ UC.T - UCn) / U["tau"]
+
+
+def content_loss(pred, x, mask):
+    tgt = unit_logits(x).argmax(-1)
+    ce = F.cross_entropy(unit_logits(pred).flatten(0, 1), tgt.flatten(), reduction="none")
+    return (ce * mask.flatten()).sum() / mask.sum()
+
+
+def loss_fn(pred, x, y, m):
+    return l1(pred, y, m) + (CW * content_loss(pred, x, m) if CW else 0)
 
 
 def evaluate(model):
     with torch.no_grad():
-        tot = n = 0
+        tot = n = same = 0
         for x, y, m in batches(va, 16, False):
-            tot += l1(model(x), y, m).item() * m.sum().item(); n += m.sum().item()
+            pred = model(x)
+            tot += loss_fn(pred, x, y, m).item() * m.sum().item(); n += m.sum().item()
+            if CW:
+                same += ((unit_logits(pred).argmax(-1) == unit_logits(x).argmax(-1)).float() * m[..., 0]).sum().item()
+    if CW:
+        print(f"  검증: 입력과 같은 소리 단위에 머문 프레임 {same / n:.1%}", flush=True)
     return tot / n
 
 
@@ -112,7 +175,7 @@ best, bad = float("inf"), 0
 for epoch in range(1, 31):
     model.train(); t0 = time.time()
     for x, y, m in batches(tr, 16, True):
-        loss = l1(model(x), y, m); opt.zero_grad(); loss.backward(); opt.step()
+        loss = loss_fn(model(x), x, y, m); opt.zero_grad(); loss.backward(); opt.step()
     model.eval(); v = evaluate(model)
     if v < best:
         best, bad = v, 0; torch.save(model.state_dict(), model_path)

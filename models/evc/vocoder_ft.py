@@ -8,6 +8,9 @@
 중간 저장(last.pt)이 있으면 이어서 학습한다(Colab 세션이 끊겨도 됨).
 
 환경 변수: VOC_DATA(wav 폴더), VOC_OUT(저장 폴더), VOC_STEPS, VOC_WARM, VOC_EVAL, VOC_BATCH, VOC_MAXFILES(시험용)
+  VOC_PHONE=1: 각 발화의 전화 음질 버전(8kHz·300~3400Hz·μ-law, eval_ko.py와 같은 처리)도 만들어 섞는다.
+              입력은 전화 음질 음성의 특징, 목표도 전화 음질 음성 → 전화 입력을 뭉개지 않고 되살리게 한다.
+  VOC_INIT: 생성기 시작점(예: CPU로 미세 조정한 g_ko_best.pt). 없으면 영어 보코더에서 시작.
 """
 import glob
 import json
@@ -20,6 +23,7 @@ import soundfile as sf
 import torch
 import torch.nn.functional as F
 import torchaudio
+import torchaudio.functional as AF
 
 DEV = "cuda" if torch.cuda.is_available() else "cpu"
 DATA, OUT = os.environ["VOC_DATA"], os.environ["VOC_OUT"]
@@ -62,6 +66,17 @@ def logmel(w):                    # 원 코드의 LogMelSpectrogram과 같음
     return torch.log(torch.clamp(mel_fn(w), min=1e-5))
 
 
+PHONE = bool(os.environ.get("VOC_PHONE"))
+
+
+def phone(x):
+    """전화 음질(8kHz·300~3400Hz·μ-law) 후 16kHz로 되돌림. eval_ko.py의 phone()과 같은 처리."""
+    x = AF.resample(x, 16000, 8000)
+    x = AF.lowpass_biquad(AF.highpass_biquad(x, 8000, 300.0), 8000, 3400.0)
+    x = x / (x.abs().max() + 1e-6) * 0.9
+    return AF.resample(AF.mu_law_decoding(AF.mu_law_encoding(x, 256), 256), 8000, 16000)
+
+
 # ------------------------------------------------------------------ 특징 계산(한 번만, 로컬 디스크에 캐시)
 wavs = sorted(glob.glob(os.path.join(DATA, "**/*.wav"), recursive=True))
 if MAXFILES:
@@ -70,21 +85,25 @@ FEAT = os.environ.get("VOC_FEAT", os.path.join(OUT if MAXFILES else "/content", 
 os.makedirs(FEAT, exist_ok=True)
 items, t0 = [], time.time()
 for i, p in enumerate(wavs):
-    fp = os.path.join(FEAT, f"{i:05d}.pt")
-    if not os.path.exists(fp):
+    fp, pp = os.path.join(FEAT, f"{i:05d}.pt"), os.path.join(FEAT, f"{i:05d}_phone.pt")
+    if not os.path.exists(fp) or (PHONE and not os.path.exists(pp)):
         x = torch.tensor(sf.read(p, dtype="float32")[0])
         if x.ndim > 1:
             x = x.mean(1)
         x = x[: 30 * 16000]                                   # 너무 긴 발화는 30초까지
-        with torch.inference_mode():
-            f = knn.get_features(x.to(DEV)).cpu().half()
-        torch.save({"f": f, "x": x.half()}, fp)
-    items.append(fp)
+        for path, w in ((fp, x), (pp, phone(x) if PHONE else None)):
+            if w is None or os.path.exists(path):
+                continue
+            with torch.inference_mode():
+                f = knn.get_features(w.to(DEV)).cpu().half()
+            torch.save({"f": f, "x": w.half()}, path)
+    items.append((fp, pp) if PHONE else (fp,))                # 같은 발화의 두 버전은 학습/검증 한쪽에만
     if i % 1000 == 0:
         print(f"특징 {i}/{len(wavs)} {time.time() - t0:.0f}s", flush=True)
 random.Random(2).shuffle(items)
 nval = max(2, len(items) // 50)
-val, train = items[:nval][:40], items[nval:]
+val = [f for g in items[:nval][:40] for f in g]           # PHONE이면 깨끗한 20쌍 + 전화 20쌍 꼴
+train = [f for g in items[nval:] for f in g]
 print(f"학습 {len(train)}개, 검증 {len(val)}개", flush=True)
 del knn
 torch.cuda.empty_cache() if DEV == "cuda" else None
@@ -107,6 +126,9 @@ def batch():
 G = Generator(h).to(DEV)
 G.load_state_dict(torch.hub.load_state_dict_from_url(
     "https://github.com/bshall/knn-vc/releases/download/v0.1/prematch_g_02500000.pt", map_location=DEV)["generator"])
+if os.environ.get("VOC_INIT"):
+    G.load_state_dict(torch.load(os.environ["VOC_INIT"], map_location=DEV)["generator"])
+    print("생성기 시작점:", os.environ["VOC_INIT"], flush=True)
 mpd, msd = MultiPeriodDiscriminator().to(DEV), MultiScaleDiscriminator().to(DEV)
 opt_g = torch.optim.AdamW(G.parameters(), LR, betas=(h.adam_b1, h.adam_b2))
 opt_d = torch.optim.AdamW(list(mpd.parameters()) + list(msd.parameters()), LR * 2, betas=(h.adam_b1, h.adam_b2))

@@ -325,6 +325,12 @@ def fit(mode, rs):
 
 split = {s: [r for r in R if r["split"] == s] for s in ("train", "val", "test")}
 models = {m: fit(m, split["train"]) for m in (1, 2)}
+if os.environ.get("USE_SAVED"):          # 확정 판별기(저장본) 그대로 분석: 다시 학습하면 수치가 1%p 안팎 흔들리므로
+    _S = torch.load(os.path.join(OUT, "judge3_full.pt"))
+    def _load(m):
+        st = _S["model%d" % m]; lin = torch.nn.Linear(st["state"]["weight"].shape[1], 3); lin.load_state_dict(st["state"]); lin.eval()
+        return (lambda z, lin=lin, st=st: torch.softmax(lin((z - st["mu"]) / st["sd"]), -1).detach()), st
+    models = {m: _load(m) for m in (1, 2)}
 
 
 def anger_rate(model, mode, rs, t):
@@ -369,6 +375,35 @@ for g in sorted(groups):
     print("%-36s %6d %14s %14s %14s" % (g[:36], len(rs), f"{anger_rate(models[1][0], 1, rs, chosen[1]):.0%}",
                                           f"{anger_rate(models[2][0], 2, rs, chosen[2]):.0%}", f"{acc2:.0%}"))
 print("\n기준선 종류(시험):", Counter(r.get("base_kind", "첫 두 발화") for r in split["test"]))
+if os.environ.get("USE_SAVED"):
+    te = split["test"]
+    def rates(m, rs, t):
+        return tuple(anger_rate(models[m][0], m, [r for r in rs if r["label"] == L], t) for L in (ANGER, DISTRESS, OTHER))
+    print("\n[추가 분석: 시험 세트] 분노 검출 / 불안·당황→분노 / 그 외→분노")
+    a, b, c = rates(1, te, 0.9); print(f"  ① 소리만, 기준 0.9 (통화 초반용): {a:.0%} / {b:.1%} / {c:.1%}")
+    for k in ("차분", "오염", "첫 두 발화"):
+        rs = [r for r in te if r.get("base_kind", "첫 두 발화") == k]
+        if not rs: continue
+        n = Counter(NAMES[r["label"]] for r in rs)
+        a, b, c = rates(2, rs, chosen[2]); a1, b1, c1 = rates(1, rs, 0.9)
+        print(f"  기준선 '{k}' n={len(rs)} {dict(n)}\n     ② 0.5: {a:.0%} / {b:.1%} / {c:.1%}   |   ① 0.9: {a1:.0%} / {b1:.1%} / {c1:.1%}")
+    # 처음부터 화난 통화 흉내: 분노 녹음의 기준선을 '같은 화자의 다른 분노 녹음 평균'으로 바꿔 ②가 얼마나 잡는지
+    from collections import defaultdict as _dd
+    g = _dd(list)
+    for r in te:
+        if r["label"] == ANGER: g[(r["src"], r["spk"])].append(r)
+    sim = []
+    for rs in g.values():
+        if len(rs) < 2: continue
+        tot = torch.stack([r["emb"] for r in rs]).sum(0)
+        for r in rs:
+            sim.append(dict(r, base=(tot - r["emb"]) / (len(rs) - 1)))
+    if sim:
+        rec2 = anger_rate(models[2][0], 2, sim, chosen[2]); rec1 = anger_rate(models[1][0], 1, sim, 0.9)
+        both = float(((models[2][0](X(sim, 2))[:, ANGER] >= chosen[2]) | (models[1][0](X(sim, 1))[:, ANGER] >= 0.9)).float().mean())
+        print(f"  [처음부터 화난 통화 흉내] 분노 {len(sim)}개(화자 {len(g)}명), 기준선=같은 화자의 다른 분노 녹음")
+        print(f"     ② 0.5 분노 검출 {rec2:.0%} | ① 0.9 {rec1:.0%} | 둘 중 하나 {both:.0%}")
+    raise SystemExit(0)
 torch.save({"model1": models[1][1], "model2": models[2][1], "threshold": chosen, "classes": NAMES,
             "phone": "8kHz,300-3400Hz,mu-law", "feature": "WavLM-Large layer12 mean"}, os.path.join(OUT, "judge3_full.pt"))
 print("저장:", os.path.join(OUT, "judge3_full.pt"))

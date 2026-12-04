@@ -88,7 +88,8 @@ for i, d in enumerate(test):
         x = knn.get_features(torch.tensor(raw_in, dtype=torch.float32)).clone()
     with torch.inference_mode():
         voc = knn.vocode(x[None]).squeeze().numpy()
-        cnv = knn.vocode(model(x[None])).squeeze().numpy()
+        ALPHA = float(os.environ.get("ALPHA", 1.0))   # 변환 세기: 변화량의 ALPHA배만 적용(1.0 = 전부)
+        cnv = knn.vocode(x[None] + ALPHA * (model(x[None]) - x[None])).squeeze().numpy()
     raw = raw_in if os.environ.get("PHONE_IN") else sf.read(d["ang"], dtype="float32")[0]
     row = dict(spk=s, ref=ref)
     for k, w in (("원본", raw), ("보코더", voc), ("변환", cnv)):
