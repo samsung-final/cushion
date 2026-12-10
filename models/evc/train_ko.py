@@ -119,6 +119,7 @@ tr, va = items("train"), items("val")
 # 변환 결과가 입력과 같은 소리 단위에 머물도록 교차 엔트로피를 더한다. WavLM 중간층의 군집은 주로 음소를 나타내므로
 # 감정(높낮이·세기·음색)은 바꾸되 '무슨 소리인지'는 지키게 하는 조건이다. 0이면 기존 학습과 같다.
 CW = float(os.environ.get("CONTENT_W", 0))
+COS_T = 0.1   # 소리 단위 코사인 로짓의 온도(아래 unit_logits 설명 참고)
 if CW:
     upath = os.path.join(WORK, "units.pt")
     if os.path.exists(upath):
@@ -136,12 +137,16 @@ if CW:
         d2 = torch.cdist(X, C) ** 2
         U = dict(C=C, tau=float(d2.min(1).values.mean()))      # 로짓 크기를 맞추는 온도: 가장 가까운 단위까지 거리² 평균
         torch.save(U, upath)
-    UC, UCn = U["C"], (U["C"] ** 2).sum(1)
-    print(f"소리 단위 {len(UC)}개, 온도 {U['tau']:.1f}, 발음 유지 가중치 {CW}", flush=True)
+    UC = F.normalize(U["C"], dim=-1)
+    print(f"소리 단위 {len(UC)}개, 코사인 온도 {COS_T}, 발음 유지 가중치 {CW}", flush=True)
 
 
-def unit_logits(f):        # -|f-c|²/τ 에서 프레임마다 같은 |f|²는 소프트맥스에 영향이 없어 뺀다
-    return (2 * f @ UC.T - UCn) / U["tau"]
+# 코사인 유사도로 소리 단위를 고른다. 거리 기반(-|f-c|²/τ)으로 하면 특징을 단위 반대편으로 멀리 밀수록
+# 손실이 계속 줄어, 12/4 시험에서 출력 특징 크기가 입력의 약 5배(107 → 501)로 커지고 받아쓰기가 무너졌다(88% → 14%).
+# 코사인은 크기와 무관해 '방향(무슨 소리인지)'만 지키고, 크기는 L1 손실이 맞춘다.
+# 다만 코사인 방식도 12/5 시험에서 받아쓰기 56~71%로 기존 모델(78~80%)보다 나빠 채택하지 않았다(이슈 #7).
+def unit_logits(f):
+    return F.normalize(f, dim=-1) @ UC.T / COS_T
 
 
 def content_loss(pred, x, mask):

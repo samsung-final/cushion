@@ -10,7 +10,16 @@
 환경 변수: VOC_DATA(wav 폴더), VOC_OUT(저장 폴더), VOC_STEPS, VOC_WARM, VOC_EVAL, VOC_BATCH, VOC_MAXFILES(시험용)
   VOC_PHONE=1: 각 발화의 전화 음질 버전(8kHz·300~3400Hz·μ-law, eval_ko.py와 같은 처리)도 만들어 섞는다.
               입력은 전화 음질 음성의 특징, 목표도 전화 음질 음성 → 전화 입력을 뭉개지 않고 되살리게 한다.
+  VOC_NSF=1: 음높이를 직접 입력받는 보코더(models/evc/nsf.py). 발화마다 pyworld로 F0를 뽑아 캐시에 더하고(f0),
+            생성기에 (특징, F0)를 넣는다. 시작점 가중치는 그대로 이어받고 새로 붙인 음높이 경로만 0에서 시작.
+  VOC_PSHIFT=1 (VOC_NSF와 함께): 발화마다 음높이를 ±1~4반음 옮긴 음성의 특징(fs)도 캐시하고, 학습 배치의 절반은 fs를 넣는다.
+            목표 음성과 F0는 원래 것 → 특징 속 음높이가 틀려 있으니 F0 입력을 따라야 맞힌다(12/8: 그냥 학습하면
+            음높이 경로 가중치가 다른 가중치의 1/40에 그쳐 F0를 바꿔 넣어도 출력 음높이가 안 바뀌었음).
   VOC_INIT: 생성기 시작점(예: CPU로 미세 조정한 g_ko_best.pt). 없으면 영어 보코더에서 시작.
+  VOC_CONV: 변환 모델(converter_ko.pt). 주면 각 발화 특징을 변환 모델에 통과시킨 것(fc)도 저장하고,
+            입력 = f + a·(fc − f), a는 0~1 무작위(검증은 실제 쓰는 0.8 고정) → 목표는 그 발화 원음.
+            변환 모델이 내는 뭉개진 특징을 깨끗한 목소리로 내게 한다. VOC_DATA는 중립(차분한) 음성만 써야 한다
+            (화난 음성을 목표로 두면 변환을 되돌리는 법을 배운다).
 """
 import glob
 import json
@@ -77,8 +86,30 @@ def phone(x):
     return AF.resample(AF.mu_law_decoding(AF.mu_law_encoding(x, 256), 256), 8000, 16000)
 
 
+NSF = bool(os.environ.get("VOC_NSF"))
+PSHIFT = NSF and bool(os.environ.get("VOC_PSHIFT"))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+if NSF:
+    from nsf import extract_f0, make_nsf_generator  # noqa: E402
+CONV, VAL_ALPHA = None, 0.8
+if os.environ.get("VOC_CONV"):
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    from train import Converter  # noqa: E402
+    CONV = Converter().to(DEV)
+    CONV.load_state_dict(torch.load(os.environ["VOC_CONV"], map_location=DEV)); CONV.eval()
+
+def shifted_feat(x, n, key):
+    """음높이를 ±1~4반음(파일마다 고정된 무작위) 옮긴 음성의 WavLM 특징, 길이 n."""
+    st = random.Random(key).choice([-4, -3, -2, -1, 1, 2, 3, 4])
+    with torch.inference_mode():
+        xs = AF.pitch_shift(x[None].to(DEV), 16000, st)[0]
+        fs = knn.get_features(xs)
+    fs = fs[:n] if len(fs) >= n else torch.cat([fs, fs[-1:].expand(n - len(fs), -1)])
+    return fs.cpu().half()
+
+
 # ------------------------------------------------------------------ 특징 계산(한 번만, 로컬 디스크에 캐시)
-wavs = sorted(glob.glob(os.path.join(DATA, "**/*.wav"), recursive=True))
+wavs =sorted(glob.glob(os.path.join(DATA, "**/*.wav"), recursive=True))
 if MAXFILES:
     wavs = random.Random(1).sample(wavs, MAXFILES)
 FEAT = os.environ.get("VOC_FEAT", os.path.join(OUT if MAXFILES else "/content", "voc_feats"))
@@ -86,6 +117,17 @@ os.makedirs(FEAT, exist_ok=True)
 items, t0 = [], time.time()
 for i, p in enumerate(wavs):
     fp, pp = os.path.join(FEAT, f"{i:05d}.pt"), os.path.join(FEAT, f"{i:05d}_phone.pt")
+    if NSF:                                                   # 예전 캐시에 F0가 없으면 더한다
+        for path in (fp, pp) if PHONE else (fp,):
+            if os.path.exists(path):
+                d = torch.load(path)
+                ch = False
+                if "f0" not in d:
+                    d["f0"] = extract_f0(d["x"].float().numpy(), len(d["f"])); ch = True
+                if PSHIFT and "fs" not in d:
+                    d["fs"] = shifted_feat(d["x"].float(), len(d["f"]), path); ch = True
+                if ch:
+                    torch.save(d, path)
     if not os.path.exists(fp) or (PHONE and not os.path.exists(pp)):
         x = torch.tensor(sf.read(p, dtype="float32")[0])
         if x.ndim > 1:
@@ -95,8 +137,15 @@ for i, p in enumerate(wavs):
             if w is None or os.path.exists(path):
                 continue
             with torch.inference_mode():
-                f = knn.get_features(w.to(DEV)).cpu().half()
-            torch.save({"f": f, "x": w.half()}, path)
+                f = knn.get_features(w.to(DEV))
+                d = {"f": f.cpu().half(), "x": w.half()}
+                if CONV is not None:
+                    d["fc"] = CONV(f[None].float())[0].cpu().half()
+                if NSF:
+                    d["f0"] = extract_f0(w.numpy(), len(f))
+                if PSHIFT:
+                    d["fs"] = shifted_feat(w, len(f), path)
+            torch.save(d, path)
     items.append((fp, pp) if PHONE else (fp,))                # 같은 발화의 두 버전은 학습/검증 한쪽에만
     if i % 1000 == 0:
         print(f"특징 {i}/{len(wavs)} {time.time() - t0:.0f}s", flush=True)
@@ -105,32 +154,52 @@ nval = max(2, len(items) // 50)
 val = [f for g in items[:nval][:40] for f in g]           # PHONE이면 깨끗한 20쌍 + 전화 20쌍 꼴
 train = [f for g in items[nval:] for f in g]
 print(f"학습 {len(train)}개, 검증 {len(val)}개", flush=True)
-del knn
+del knn, CONV
 torch.cuda.empty_cache() if DEV == "cuda" else None
 
 
+def feat_in(d, a):
+    """VOC_CONV로 만든 캐시면 변환 세기 a만큼 섞은 특징, 아니면 원래 특징."""
+    f = d["f"].float()
+    return f + a * (d["fc"].float() - f) if "fc" in d else f
+
+
 def batch():
-    X, Y = [], []
+    X, Y, P = [], [], []
     while len(X) < BATCH:
         d = torch.load(random.choice(train))
-        f, x = d["f"].float(), d["x"].float()
+        f, x = feat_in(d, random.random()), d["x"].float()
+        if PSHIFT and random.random() < 0.5:
+            f = d["fs"].float()
         T = min(len(f), len(x) // HOP)
         if T <= SEG_FR + 1:
             continue
         s = random.randint(0, T - SEG_FR - 1)
         X.append(f[s:s + SEG_FR]); Y.append(x[s * HOP:(s + SEG_FR) * HOP])
-    return torch.stack(X).to(DEV), torch.stack(Y).to(DEV)
+        if NSF:
+            P.append(d["f0"][s:s + SEG_FR])
+    f0 = torch.stack(P).to(DEV) if NSF else None
+    return torch.stack(X).to(DEV), torch.stack(Y).to(DEV), f0
+
+
+def gen(x, f0):
+    return G(x, f0) if NSF else G(x)
 
 
 # ------------------------------------------------------------------ 모델
-G = Generator(h).to(DEV)
+G = (make_nsf_generator(Generator, h) if NSF else Generator(h)).to(DEV)
+_strict = not NSF                                             # NSF: 음높이 경로(source·noise_convs)는 시작점에 없음
 G.load_state_dict(torch.hub.load_state_dict_from_url(
-    "https://github.com/bshall/knn-vc/releases/download/v0.1/prematch_g_02500000.pt", map_location=DEV)["generator"])
+    "https://github.com/bshall/knn-vc/releases/download/v0.1/prematch_g_02500000.pt", map_location=DEV)["generator"], strict=_strict)
 if os.environ.get("VOC_INIT"):
-    G.load_state_dict(torch.load(os.environ["VOC_INIT"], map_location=DEV)["generator"])
+    G.load_state_dict(torch.load(os.environ["VOC_INIT"], map_location=DEV)["generator"], strict=_strict)
     print("생성기 시작점:", os.environ["VOC_INIT"], flush=True)
 mpd, msd = MultiPeriodDiscriminator().to(DEV), MultiScaleDiscriminator().to(DEV)
-opt_g = torch.optim.AdamW(G.parameters(), LR, betas=(h.adam_b1, h.adam_b2))
+# VOC_NSF_LRX: 음높이 경로(source·noise_convs)만 학습률 배수(12/8: 1배로는 5000단계에도 가중치가 일반의 1/30, F0를 안 따름)
+NSF_LRX = float(os.environ.get("VOC_NSF_LRX", 1))
+_np = [p for n, p in G.named_parameters() if n.startswith(("source.", "noise_convs."))]
+_bp = [p for n, p in G.named_parameters() if not n.startswith(("source.", "noise_convs."))]
+opt_g = torch.optim.AdamW([{"params": _bp}, {"params": _np, "lr": LR * NSF_LRX}] if _np else G.parameters(), LR, betas=(h.adam_b1, h.adam_b2))
 opt_d = torch.optim.AdamW(list(mpd.parameters()) + list(msd.parameters()), LR * 2, betas=(h.adam_b1, h.adam_b2))
 
 
@@ -139,8 +208,9 @@ def val_mel_l1():
     G.eval(); tot = n = 0
     for fp in val:
         d = torch.load(fp)
-        f, x = d["f"].float().to(DEV), d["x"].float().to(DEV)
-        y = G(f[None]).squeeze(1)
+        f, x = feat_in(d, VAL_ALPHA).to(DEV), d["x"].float().to(DEV)
+        f0 = d["f0"][None, : len(f)].to(DEV) if NSF else None
+        y = gen(f[None], f0).squeeze(1)
         L = min(y.shape[-1], len(x))
         m1, m2 = logmel(y[:, :L]), logmel(x[None, :L])
         k = min(m1.shape[-1], m2.shape[-1])
@@ -154,21 +224,27 @@ step, best, base = 0, float("inf"), None
 if os.path.exists(last):
     ck = torch.load(last, map_location=DEV)
     G.load_state_dict(ck["G"]); mpd.load_state_dict(ck["mpd"]); msd.load_state_dict(ck["msd"])
-    opt_g.load_state_dict(ck["opt_g"]); opt_d.load_state_dict(ck["opt_d"])
+    try:
+        opt_g.load_state_dict(ck["opt_g"])
+        if NSF_LRX != 1:
+            opt_g.param_groups[1]["lr"] = LR * NSF_LRX
+    except ValueError:                                         # 묶음 구성이 바뀐 예전 저장 → 생성기 최적화 상태만 새로 시작
+        print("생성기 최적화 상태를 새로 시작(묶음 구성 바뀜)", flush=True)
+    opt_d.load_state_dict(ck["opt_d"])
     step, best, base = ck["step"], ck["best"], ck["base"]
-    print(f"이어서 학습: {step}단계부터 (영어 보코더 {base:.4f}, 지금까지 최고 {best:.4f})", flush=True)
+    print(f"이어서 학습: {step}단계부터 (시작점 {base:.4f}, 지금까지 최고 {best:.4f})", flush=True)
 else:
     base = best = val_mel_l1()
-    print(f"검증 멜 L1 — 영어 보코더 그대로: {base:.4f}", flush=True)
+    print(f"검증 멜 L1 — 시작점 그대로: {base:.4f}", flush=True)
     torch.save({"generator": G.state_dict()}, os.path.join(OUT, "g_ko_best.pt"))
 
 G.train(); mpd.train(); msd.train()
 t0 = time.time()
 while step < STEPS:
-    x, y = batch(); y = y[:, None]
+    x, y, f0 = batch(); y = y[:, None]
     warm = step < WARM and MODE == "gan"
     if MODE == "mel":
-        y_hat = G(x)
+        y_hat = gen(x, f0)
         loss_mel = F.l1_loss(logmel(y.squeeze(1)), logmel(y_hat.squeeze(1))) * 45
         loss_g = loss_mel + stft_loss(y.squeeze(1), y_hat.squeeze(1)) * 2
         opt_g.zero_grad(); loss_g.backward(); opt_g.step()
@@ -177,7 +253,7 @@ while step < STEPS:
         loss_d = None
     if MODE == "gan":
         with torch.set_grad_enabled(not warm):
-            y_hat = G(x)
+            y_hat = gen(x, f0)
         # 판별기
         r_f, g_f, _, _ = mpd(y, y_hat.detach()); r_s, g_s, _, _ = msd(y, y_hat.detach())
         loss_d = discriminator_loss(r_f, g_f)[0] + discriminator_loss(r_s, g_s)[0]
@@ -203,5 +279,5 @@ while step < STEPS:
         torch.save({"G": G.state_dict(), "mpd": mpd.state_dict(), "msd": msd.state_dict(), "opt_g": opt_g.state_dict(),
                     "opt_d": opt_d.state_dict(), "step": step, "best": best, "base": base}, last)
         if not warm:
-            print(f"== {step}단계 검증 멜 L1 {v:.4f} (영어 보코더 {base:.4f}, {(base - v) / base:+.1%} 개선){mark}", flush=True)
-print(f"끝. 최고 검증 멜 L1 {best:.4f} (영어 보코더 {base:.4f}) → {os.path.join(OUT, 'g_ko_best.pt')}", flush=True)
+            print(f"== {step}단계 검증 멜 L1 {v:.4f} (시작점 {base:.4f}, {(base - v) / base:+.1%} 개선){mark}", flush=True)
+print(f"끝. 최고 검증 멜 L1 {best:.4f} (시작점 {base:.4f}) → {os.path.join(OUT, 'g_ko_best.pt')}", flush=True)
