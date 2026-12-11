@@ -15,6 +15,7 @@ page = next(n.value.value for n in ast.parse(src).body if isinstance(n, ast.Assi
 open(sys.argv[2], "w", encoding="utf-8").write(page)
 PY
 cp "$ROOT/data/models/converter_ko_team2/converter_ko.pt" "$ROOT/data/team_rec/prior_mean.pt" "$O/models/"
+cp "$ROOT/data/models/judge3/judge3_full.pt" "$O/models/"   # 감정 판별기(통합 시연 CUSHION_ALL=1에서만 씀, 64KB)
 for k in kim choi bang cha tts_m tts_f; do [ -f "$ROOT/data/team_rec/${k}_voice/pool.pt" ] && cp "$ROOT/data/team_rec/${k}_voice/pool.pt" "$O/voices/$k.pt"; done
 cp "$HUB/hubconf.py" "$HUB/matcher.py" "$HUB/knnvc_utils.py" "$HUB/LICENSE" "$O/knnvc/"
 cp -r "$HUB/hifigan" "$HUB/wavlm" "$O/knnvc/"; find "$O/knnvc" -name __pycache__ -prune -exec rm -rf {} +

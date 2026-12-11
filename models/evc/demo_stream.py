@@ -91,6 +91,12 @@ button.stop{background:#d64545}.big{font-size:22px;font-weight:700}
 <div class="row"><label><input type="checkbox" id="mean" checked> 평균 맞추기 (화나서 높아진 목소리를 고른 목소리의 평소 높이에 맞춤)</label></div>
 <p class="note">세기 0: 원래 말투를 남기고 목소리만 바꿈 → 높일수록 말투도 차분해짐. AI 변환을 끄면 1초에 걸쳐 원래 목소리로 돌아갑니다.</p>
 </div>
+<div class="card" id="allCard" style="display:none"><b>통합 시연: 감정 판별기 + 욕설 필터</b>
+<div class="row"><label class="toggle"><input type="checkbox" id="auto" checked> 분노를 알아채면 자동으로 변환 켜기</label><span class="note">끄면 위의 'AI 변환'으로 직접 켜고 끕니다</span></div>
+<div class="row"><b>분노 확률</b><div id="ameter" style="height:14px;background:#e3e7ec;border-radius:7px;overflow:hidden;flex:1;position:relative"><i id="abar" style="display:block;height:100%;width:0;background:#e8833a"></i><i id="athr" style="position:absolute;top:0;bottom:0;width:2px;background:#1f2933;left:90%"></i></div><span id="aP" class="big">-</span></div>
+<div class="stat"><div><span id="aMode" class="big">-</span><small>판단 방식</small></div><div><span id="aConv" class="big">-</span><small>변환</small></div>
+<div><span id="aMute" class="big">-</span><small>욕설 가림 (지금 / 누적 조각)</small></div></div>
+<p class="note">판별은 최근 3초로 0.48초마다 다시 합니다. 처음엔 평소 목소리를 몰라 기준 0.7로 뚜렷한 분노만 잡고, 차분한 말이 3초 모이면 평소와 비교해 기준 0.4로 판단합니다. 분노를 잡으면 2초 동안 변환을 유지합니다.</p></div>
 <div class="card"><div class="stat">
 <div><span id="sMs" class="big">-</span><small>조각 처리 시간 (0.24초 = 240ms 안이면 실시간)</small></div>
 <div><span id="sLat" class="big">-</span><small>말한 뒤 들리기까지 (대략)</small></div>
@@ -131,7 +137,7 @@ async function start(mode){
  src=ctx.createMediaStreamSource(stream);lp=ctx.createBiquadFilter();lp.type='lowpass';lp.frequency.value=7000;
  proc=ctx.createScriptProcessor(2048,1,1);rr=ctx.sampleRate/16000;rpos=1;prev=0;nIn=0;
  try{sid=(await (await fetch('/start',{method:'POST'})).json()).sid;}catch(e){$('msg').textContent='서버 연결 실패: '+e;return;}
- q=[];cap=new Float32Array(0);playT=0;reBuf=false;lat=0;sent=0;got=0;drop=0;gaps=0;ms=[];run=true;
+ q=[];cap=new Float32Array(0);playT=0;reBuf=false;lat=0;muteN=0;sent=0;got=0;drop=0;gaps=0;ms=[];run=true;
  proc.onaudioprocess=e=>{e.outputBuffer.getChannelData(0).fill(0);if(!run)return;const d=e.inputBuffer.getChannelData(0);
   let m=0;for(const v of d)m=Math.max(m,Math.abs(v));$('lvl').style.width=Math.min(100,m*140)+'%';
   peak=Math.max(peak,m);if(m>0.98)clip++;const r=down(d);nIn+=r.length;const t=new Float32Array(cap.length+r.length);t.set(cap);t.set(r,cap.length);cap=t;
@@ -143,13 +149,20 @@ async function pump(){if(busy)return;busy=true;
  while(q.length&&run){if(q.length>3){drop+=q.length-1;q=q.slice(-1);}   // 처리가 밀리면 지난 조각은 버리고 지금 말에 맞춤(지연이 쌓이지 않게)
   const c=q.shift();sent++;
   try{const r=await fetch('/chunk?sid='+sid,{method:'POST',body:c.a.buffer,headers:{'X-Voice':$('voice').value,'X-Alpha':$('alpha').value,
-    'X-Mean':$('mean').checked?'1':'0','X-On':$('on').checked?'1':'0'}});
+    'X-Mean':$('mean').checked?'1':'0','X-On':$('on').checked?'1':'0','X-Auto':$('auto').checked?'1':'0'}});
    if(!r.ok)throw new Error('서버 '+r.status+': '+await r.text());
-   const o=new Float32Array(await r.arrayBuffer());got++;ms.push(+r.headers.get('X-Ms'));play(o,c.t);}
+   const o=new Float32Array(await r.arrayBuffer());got++;ms.push(+r.headers.get('X-Ms'));showAll(r.headers);play(o,c.t);}
   catch(e){$('msg').textContent='오류: '+e;}
   const a=ms.slice(-10),avg=a.reduce((x,y)=>x+y,0)/a.length;$('sMs').textContent=avg.toFixed(0)+'ms';
   $('sQ').textContent=q.length;$('sLat').textContent=lat.toFixed(2)+'초';}
  busy=false;}
+let muteN=0;
+function showAll(h){const p=h.get('X-Anger');if(p===null)return;   // 통합 시연 서버일 때만 판별기·욕설 필터 칸을 보여 줌
+ if($('allCard').style.display==='none'){$('allCard').style.display='';$('alpha').value=0.8;$('aval').textContent='0.8';}   // 통합 시연은 발표 결과와 같은 세기 0.8로 시작
+ const v=+p,thr=+h.get('X-Thr'),m=h.get('X-Mode');$('aP').textContent=v<0?'-':v.toFixed(2);$('abar').style.width=Math.max(0,v)*100+'%';$('athr').style.left=thr*100+'%';
+ $('aMode').textContent=m==='base'?'평소와 비교 (기준 '+thr+')':m==='early'?'통화 초반 (기준 '+thr+')':'말 모으는 중';
+ $('aConv').textContent=h.get('X-Conv')==='1'?'켜짐':'꺼짐';if(h.get('X-Mute')==='1')muteN++;
+ $('aMute').textContent=(h.get('X-Mute')==='1'?'가림':'-')+' / '+muteN;}
 function play(o,t){const b=ctx.createBuffer(1,o.length,16000);b.copyToChannel(o,0);const s=ctx.createBufferSource();s.buffer=b;s.connect(ctx.destination);
  if(reBuf||playT<ctx.currentTime+0.01){if(!reBuf&&got>1)gaps++;reBuf=false;playT=ctx.currentTime+(+$('buf').value);}   // 재생이 비면(끊김)·재생 여유를 바꾸면 그 여유로 다시 맞춤
  s.start(playT);   // 지연 = 이 조각 첫 소리가 들리는 시각 - 그 소리를 말한 시각(조각 0.24초 + 이어 붙이기 0.02초 앞) + 스피커 장치 지연
