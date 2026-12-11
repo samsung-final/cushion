@@ -25,6 +25,86 @@
 
 ※ 원본 음성은 저장하지 않고, 고객 통화 음성으로는 재학습하지 않습니다.
 
+### 운영 DB (PostgreSQL)
+
+관리자 대시보드와 상담원 화면이 읽는 사내 DB입니다. 음성과 학습 데이터는 넣지 않고, 통화 중 나온 숫자 기록만 둡니다. 대시보드는 테이블을 직접 읽지 않고 화면별 뷰(`mart_*`)만 읽습니다. 칼럼·자료형·뷰는 [DB ERD 문서](docs/db_erd.md)에 있습니다.
+
+```mermaid
+erDiagram
+    teams ||--o{ agents : "소속"
+    agents ||--o{ calls : "받음"
+    agents ||--|| agent_settings : "현재 설정"
+    agents ||--|| agent_status_live : "현재 상태"
+    agents ||--o{ agent_exposure_1m : "1분 집계"
+    agents ||--o{ conversion_usage_1d : "하루 사용률"
+    agents ||--o{ protection_actions : "대상"
+    calls ||--o{ abuse_events : "욕설·협박 감지"
+    calls ||--o{ agent_reports : "신고"
+    calls ||--o{ agent_feedback : "오탐 신고"
+    calls ||--o{ setting_changes : "설정 변경"
+    calls |o--o{ protection_actions : "근거 통화"
+    kws_keywords ||--o{ abuse_events : "낱말"
+    model_versions ||--o{ calls : "모델 버전"
+
+    teams {
+        smallint team_id PK
+    }
+    agents {
+        varchar(16) agent_id PK
+        smallint team_id FK
+    }
+    model_versions {
+        varchar(32) version_id PK
+    }
+    calls {
+        varchar(24) call_id PK
+        varchar(16) agent_id FK
+        varchar(128) recording_ref "기업 녹음 시스템 참조"
+    }
+    kws_keywords {
+        smallint keyword_id PK
+        abuse_action action "mute|alert"
+    }
+    abuse_events {
+        uuid event_id PK
+        varchar(24) call_id FK
+        smallint keyword_id FK
+        integer offset_ms
+    }
+    agent_reports {
+        uuid event_id PK
+        varchar(24) call_id FK
+    }
+    agent_feedback {
+        uuid event_id PK
+        varchar(24) call_id FK
+    }
+    setting_changes {
+        uuid event_id PK
+        varchar(24) call_id FK
+    }
+    agent_settings {
+        varchar(16) agent_id PK
+    }
+    agent_status_live {
+        varchar(16) agent_id PK
+    }
+    agent_exposure_1m {
+        varchar(16) agent_id PK
+        timestamptz(3) window_start PK
+    }
+    conversion_usage_1d {
+        varchar(16) agent_id PK
+        date day PK
+    }
+    protection_actions {
+        char(32) action_id PK
+        varchar(16) agent_id FK
+        varchar(24) call_id FK
+        boolean retention_hold "녹음 보존 요청"
+    }
+```
+
 ## 폴더 구조
 
 | 폴더 | 내용 | 주 담당 |
