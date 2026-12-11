@@ -2,10 +2,12 @@
 
 화난 목소리 → 미리 등록한 조원의 차분한 목소리. 0.24초 조각마다 WavLM → 변환 모델(세기) → 평균 맞추기
 → 목표 목소리 녹음에서 가장 비슷한 실제 조각 4개 평균(kNN 매칭) → 보코더 → 20ms 겹쳐 잇기.
-models/evc/demo_stream.py와 같은 계산(그 파일에서 모델·화면만 떼어 냄). 입력은 마이크 또는 크롬/엣지 탭 소리(Meet 통화).
+evc/demo_stream.py와 같은 계산(그 파일에서 모델·화면만 떼어 냄). 입력은 마이크 또는 크롬/엣지 탭 소리(Meet 통화).
 
 실행: 실행.bat 더블클릭 (처음 한 번은 설치·모델 내려받기로 10~20분)
 환경 변수: DEVICE(cuda/cpu, 기본 자동), CTX_SEC(WavLM 앞쪽 문맥, 기본 GPU 3초·CPU 1초), PORT(기본 7862)
+통합 시연: CUSHION_ALL=1이면 감정 판별기(models/judge3_full.pt)와 옆 filter/ 폴더의 욕설 필터를 같은 조각에 함께 돌린다
+  (분노면 자동으로 변환 켜기, 욕설 조각 묵음). KWS_RATE(욕설 문턱, 기본 1), JUDGE_EARLY·JUDGE_BASE(분노 기준, 기본 0.7·0.4), JUDGE_RMS(말로 볼 최소 음량, 기본 0.01)
 """
 import json
 import os
@@ -38,7 +40,7 @@ class CausalConv(nn.Conv1d):
 
 
 class Converter(nn.Module):
-    """models/evc/train.py의 변환 모델과 같은 구조(미래 프레임을 보지 않음, 입력에 변화량만 더함)."""
+    """evc/train.py의 변환 모델과 같은 구조(미래 프레임을 보지 않음, 입력에 변화량만 더함)."""
 
     def __init__(self, dim=1024, hidden=512, dilations=(1, 2, 4, 8)):
         super().__init__()
@@ -68,6 +70,43 @@ for key in NAMES:
     pool = torch.load(p, map_location="cpu")
     VOICES[key] = dict(name=NAMES[key], pool=pool.to(DEVICE, PD), pool_n=F.normalize(pool, dim=-1).to(DEVICE, PD), mean=pool.mean(0).to(DEVICE))
     print(f"목표 목소리 {chr(64 + len(VOICES))} {NAMES[key]}: {len(pool) / 50 / 60:.1f}분", flush=True)
+
+# ---- 통합 시연(CUSHION_ALL=1): 같은 0.24초 조각에 감정 판별기와 욕설 필터(방현수·차희성, 옆 filter/ 폴더)를 함께 돌린다 ----
+ALL = os.environ.get("CUSHION_ALL") == "1"
+if ALL:
+    sys.path.insert(0, os.path.join(HERE, "..", "filter"))
+    import kws_stream
+    import torchaudio.functional as AF
+
+    _hub, torch.hub.load = torch.hub.load, (lambda *a, **k: knn)   # 욕설 필터도 변환과 같은 WavLM을 쓰게(GPU에 두 번 올리지 않음)
+    KWS = kws_stream.KwsFilter(rate=int(os.environ.get("KWS_RATE", 1)), device=DEVICE)   # 팀원이 직접 말하는 시연은 1 권장(filter/README.txt)
+    torch.hub.load = _hub
+    JUDGE = torch.load(os.path.join(HERE, "models/judge3_full.pt"), map_location=DEVICE)
+    # 판별은 최근 3초 창을 통째로 WavLM에 넣어 12층 전체 평균(학습 때 한 마디 평균과 같게). 조각 끝 프레임만 모으면 분노를 못 잡았다(12/11: 통째 0.84 → 0.00).
+    # 0.48초마다 판단 · 통화 초반 기준 0.7 · 차분한 창 6개(약 3초) 모이면 평소와 비교 · 분노를 잡으면 2초 동안 변환 유지
+    J_SEC, J_EVERY, J_BASE_N, J_HOLD = 3, 2, 6, 8
+    # 분노 기준(12/11 낮춤, 시험 세트 기준 분노 검출 / 다급한 목소리 오해 / 평범한 목소리 오해):
+    #   통화 초반 ① 0.9 → 0.7: 51%/1.1%/3.8% → 67%/4.0%/6.7%    평소 비교 ② 0.5 → 0.4: 84%/2.1%/7.9% → 86%/2.9%/9.4%
+    J_EARLY = float(os.environ.get("JUDGE_EARLY", 0.7))
+    J_BASE = float(os.environ.get("JUDGE_BASE", 0.4))
+    J_RMS = float(os.environ.get("JUDGE_RMS", 0.01))          # 이보다 조용한 조각에서는 판단하지 않음
+    RAMP = np.linspace(1, 0, 80, dtype=np.float32)            # 묵음 앞뒤 5ms 페이드
+    print(f"통합 시연: 감정 판별기 + 욕설 필터(문턱 rate={os.environ.get('KWS_RATE', 1)}) 켜짐", flush=True)
+
+
+def phone(x):
+    """판별기 학습(judge3_full.py)과 같은 전화 음질: 8kHz·300~3400Hz·창 최대값으로 음량 맞춤·μ-law → 16kHz"""
+    x = AF.resample(torch.as_tensor(x), SR, 8000)
+    x = AF.lowpass_biquad(AF.highpass_biquad(x, 8000, 300.0), 8000, 3400.0)
+    x = x / (x.abs().max() + 1e-6) * 0.9
+    return AF.resample(AF.mu_law_decoding(AF.mu_law_encoding(x, 256), 256), 8000, SR)
+
+
+def judge_prob(m, z):
+    st = JUDGE[f"model{m}"]
+    return float(torch.softmax(((z - st["mu"]) / st["sd"]) @ st["state"]["weight"].T + st["state"]["bias"], -1)[0])
+
+
 if DEVICE == "cuda":
     print(f"GPU 메모리 사용 {torch.cuda.memory_allocated() / 2**30:.1f}GB / 전체 {torch.cuda.get_device_properties(0).total_memory / 2**30:.1f}GB", flush=True)
 
@@ -94,8 +133,38 @@ class Stream:
         self.buf = np.zeros(WIN, np.float32)
         self.hist = torch.zeros(0, 1024, device=DEVICE); self.vhist = torch.zeros(0, 1024, device=DEVICE); self.held = None
         self.acc, self.n, self.on, self.last = torch.zeros(1024, device=DEVICE), 0, 1.0, time.time()
+        if ALL:
+            self.call, self.jraw, self.k = KWS.new_call(), np.zeros(0, np.float32), 0
+            self.bsum, self.bn, self.hold, self.muted, self.info = torch.zeros(1024, device=DEVICE), 0, 0, False, {}
 
-    def step(self, chunk, voice, alpha, match_mean, enabled):
+    def judge(self, chunk):
+        """욕설 필터는 조각마다, 감정 판별은 0.48초마다 최근 3초 창으로."""
+        r = self.call.push(chunk)
+        self.jraw = np.concatenate([self.jraw, chunk])[-J_SEC * SR:]
+        self.hold, self.k, info = max(0, self.hold - 1), self.k + 1, self.info
+        if self.k % J_EVERY == 0 and len(self.jraw) >= SR and float(np.sqrt(np.mean(chunk ** 2))) >= J_RMS:
+            with torch.inference_mode():
+                emb = knn.wavlm.extract_features(phone(self.jraw)[None].to(DEVICE), output_layer=12)[0][0].mean(0)
+            p1 = judge_prob(1, emb)
+            if self.bn >= J_BASE_N:      # 평소 목소리가 있으면 ② 평소와 비교(J_BASE) 또는 ① J_EARLY (judge3_full.py의 '둘 중 하나'와 같음)
+                p, thr, mode = judge_prob(2, torch.cat([emb, emb - self.bsum / self.bn])), J_BASE, "base"
+                angry = p >= thr or p1 >= J_EARLY
+            else:                        # 통화 초반: 소리만 보고 더 엄격하게(① J_EARLY)
+                p, thr, mode = p1, J_EARLY, "early"
+                angry = p1 >= J_EARLY
+            if angry:
+                self.hold = J_HOLD
+            elif p1 < 0.5:               # 차분하다고 본 창만 평소 목소리로 모음
+                self.bsum += emb; self.bn += 1
+            info = dict(p=p, p1=p1, thr=thr, mode=mode)
+        self.info = dict(info, mute=r["mute"], kws=r["score"], conv=self.hold > 0)
+        return self.info
+
+    def step(self, chunk, voice, alpha, match_mean, enabled, auto=False):
+        if ALL:
+            st = self.judge(chunk)
+            if auto:
+                enabled = st["conv"]
         self.buf = np.concatenate([self.buf, chunk])[-WIN:]
         with torch.inference_mode():
             f = knn.get_features(torch.as_tensor(self.buf))[-CH // HOP:]
@@ -111,7 +180,15 @@ class Stream:
         self.on += float(np.clip((1.0 if enabled else 0.0) - self.on, -0.25, 0.25))
         seg = self.buf[len(self.buf) - len(v) - XF:len(self.buf) - XF]
         self.last = time.time()
-        return (v if self.on >= 1 else (1 - self.on) * seg + self.on * v).astype(np.float32)
+        y = (v if self.on >= 1 else (1 - self.on) * seg + self.on * v).astype(np.float32)
+        if ALL:                                                      # 욕설 조각은 소리를 끔(앞뒤 5ms 페이드)
+            mute = self.info["mute"]
+            if mute:
+                y = np.concatenate([y[:len(RAMP)] * (RAMP if not self.muted else 0), np.zeros(len(y) - len(RAMP), np.float32)])
+            elif self.muted:
+                y[:len(RAMP)] *= RAMP[::-1]
+            self.muted = mute
+        return y
 
 
 LOCK, SESSIONS = threading.Lock(), {}
@@ -149,12 +226,18 @@ class Handler(BaseHTTPRequestHandler):
             alpha = float(np.clip(float(self.headers.get("X-Alpha", 0)), 0.0, 0.8))
             t0 = time.perf_counter()
             with LOCK:
-                y = SESSIONS[sid].step(chunk, voice, alpha, self.headers.get("X-Mean", "1") == "1", self.headers.get("X-On", "1") == "1")
+                y = SESSIONS[sid].step(chunk, voice, alpha, self.headers.get("X-Mean", "1") == "1", self.headers.get("X-On", "1") == "1",
+                                       self.headers.get("X-Auto", "0") == "1")
             ms = (time.perf_counter() - t0) * 1000
+            extra = {"X-Ms": f"{ms:.0f}"}
+            if ALL:                                                  # 화면 표시용: 분노 확률·기준·판단 방식·변환 켜짐·묵음
+                st = SESSIONS[sid].info
+                extra.update({"X-Anger": f"{st.get('p', -1):.3f}", "X-Thr": f"{st.get('thr', J_EARLY):.2f}", "X-Mode": st.get("mode", "wait"),
+                              "X-Conv": "1" if st["conv"] else "0", "X-Mute": "1" if st["mute"] else "0"})
             k = SESSIONS[sid].n // (CH // HOP)
             if k % 20 == 1:
                 print(f"{time.strftime('%H:%M:%S')} 조각 {k}개째: 처리 {ms:.0f}ms, {voice['name']} 세기 {alpha}", flush=True)
-            self._send(200, y.tobytes(), "application/octet-stream", {"X-Ms": f"{ms:.0f}"})
+            self._send(200, y.tobytes(), "application/octet-stream", extra)
         except Exception as e:
             self._send(500, str(e).encode(), "text/plain")
 
