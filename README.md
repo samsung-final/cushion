@@ -8,20 +8,81 @@
 
 통화 음성과 운영 데이터는 사내(온프레미스)에만 두고, 클라우드(Databricks)는 공개 데이터로 모델을 만들고 관리하는 데만 씁니다. **사내 데이터는 나가지 않고, 모델만 들어옵니다.** 사내에서 클라우드로 나가는 것은 모델 단위 성능 지표뿐입니다. 이번 프로젝트에서는 노트북이 사내 서버 역할을 합니다. 자세한 설계는 [아키텍처 문서](docs/architecture.md)에 있습니다.
 
+```mermaid
+flowchart TB
+    subgraph ONP["사내 (온프레미스) · 이번 프로젝트는 노트북 WSL"]
+        direction TB
+        subgraph VOICE["① 음성 경로 · 0.4초 이내"]
+            direction LR
+            CUST(["고객 음성"])
+            subgraph ENG["쿠션 엔진 · 0.24초 조각"]
+                direction TB
+                JUDGE{{"감정 판별기<br/>분노인가?"}}
+                CONV["목소리 변환<br/>차분한 목표 목소리"]
+                KWS["욕설 감지<br/>욕설은 묵음 · 협박은 알림"]
+                JUDGE -- "분노면 켬" --> CONV
+            end
+            AGENT(["상담원 헤드셋"])
+            REC[("기업 통화 녹음<br/>변환 전 원본")]
+            CUST ==> ENG ==> AGENT
+            CUST -. "녹음은 기존 시스템" .-> REC
+        end
+        subgraph EVENT["② 이벤트 경로 · 음성 없이 숫자만"]
+            direction LR
+            UI["상담원 화면<br/>신고 · 변환 설정"]
+            GEN[/"가상 통화 생성기<br/>파일 재생"/]
+            KAFKA[["Kafka<br/>이벤트 토픽"]]
+            FLINK["Flink<br/>보호 규칙 · 집계"]
+            ALERT["보호 조치 알림<br/>휴식 · 협박"]
+            PG[("PostgreSQL<br/>운영 DB")]
+            DASH["관리자 대시보드<br/>현황 · 추이 · 비용"]
+            RAW[("원본 보관소<br/>Parquet")]
+            MET["모델 지표 집계<br/>버전별 숫자만"]
+            UI --> KAFKA
+            KAFKA --> FLINK
+            FLINK -- "1초 이내" --> ALERT
+            FLINK -- "수 초" --> PG
+            PG -- "화면별 뷰" --> DASH
+            KAFKA --> RAW
+            KAFKA --> MET
+        end
+        GEN --> ENG
+        ENG -- "이벤트" --> KAFKA
+    end
+
+    subgraph CLOUD["클라우드 (Databricks) · 운영 데이터는 들어오지 않음"]
+        direction LR
+        DATA[/"공개 데이터 · 팀원 녹음 · 합성 음성"/]
+        MEDAL["Bronze → Silver → Gold<br/>학습 데이터"]
+        TRAIN["학습<br/>노트북 · Colab"]
+        MLF[("MLflow<br/>모델 등록")]
+        MDASH["모델 대시보드<br/>재학습 판단"]
+        DATA --> MEDAL --> TRAIN --> MLF
+    end
+
+    MET -- "모델 지표만 나감" --> MDASH
+    MLF -- "모델 파일만 들어옴" --> ENG
+
+    classDef voice fill:#ffe9d6,stroke:#e8833a,stroke-width:2px,color:#3b2412
+    classDef engine fill:#fff4c2,stroke:#c9a200,stroke-width:2px,color:#3a3000
+    classDef stream fill:#dfeeff,stroke:#3a7bd5,stroke-width:2px,color:#0f2a4d
+    classDef store fill:#e3f5e8,stroke:#2e9e5b,stroke-width:2px,color:#0f3a1f
+    classDef screen fill:#f1e6ff,stroke:#8a5cd6,stroke-width:2px,color:#2b1652
+    classDef cloud fill:#eef1f5,stroke:#6b7a90,stroke-width:1.5px,color:#1d2330
+    class CUST,AGENT voice
+    class JUDGE,CONV,KWS engine
+    class KAFKA,FLINK,GEN,MET stream
+    class PG,RAW,REC store
+    class DASH,ALERT,UI screen
+    class DATA,MEDAL,TRAIN,MLF,MDASH cloud
+    style ONP fill:#fbfcfe,stroke:#9aa7ba,stroke-width:2px
+    style VOICE fill:#fff8f2,stroke:#e8833a,stroke-dasharray:5 3
+    style EVENT fill:#f5f9ff,stroke:#3a7bd5,stroke-dasharray:5 3
+    style ENG fill:#fffbe8,stroke:#c9a200
+    style CLOUD fill:#f7f8fa,stroke:#6b7a90,stroke-width:2px,stroke-dasharray:6 4
 ```
-[사내: 노트북]
- 고객 음성 ─▶ engine/ ─▶ 상담원 헤드셋               음성 경로: 0.4초 이내
-                │ 이벤트                              (녹음은 변환 전 원본에서)
-                ▼
-             Kafka ──▶ Flink ──▶ 보호 조치 알림          알림: 1초 이내
-                │        └────▶ PostgreSQL ─▶ 운영·분석 대시보드   기록·집계: 수 초
-                ├──▶ 원본 수집기 ─▶ 사내 원본 보관소
-                └──▶ 모델 지표 집계 (모델 버전별 숫자만)
-                                   │
-[클라우드: Databricks]               ▼
- 모델 지표 ─▶ 모델 대시보드 ─▶ 재학습 판단
- 공개 데이터·팀원 녹음·합성 음성 ─▶ 학습 데이터 ─▶ models/ 학습 ─▶ MLflow 등록 ─▶ engine/에 배포
-```
+
+굵은 선은 음성, 가는 선은 이벤트(숫자), 점선은 저장하지 않고 참조만 하는 것입니다.
 
 ※ 원본 음성은 저장하지 않고, 고객 통화 음성으로는 재학습하지 않습니다.
 
