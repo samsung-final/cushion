@@ -1,4 +1,4 @@
-# 쿠션 사내 데이터 플랫폼: PostgreSQL · Kafka · Flink (아키텍처 4.2~4.6절)
+# 쿠션 사내 데이터 플랫폼: PostgreSQL(db/) · Kafka(kafka/) · Flink(flink/) · Grafana(../dashboard/grafana) (아키텍처 4.2~4.6절)
 #
 # DB만:       docker compose up -d postgres                 (메모리 약 100MB, 대시보드 작업용)
 # 전체:       docker compose up -d --build                  (처음 한 번 Flink 이미지 빌드, 메모리 상한 합계 약 3.5GB)
@@ -29,7 +29,7 @@ services:
       TZ: UTC
       PGTZ: UTC
     ports:
-      - "127.0.0.1:5432:5432"          # 이 PC에서만 접속
+      - "127.0.0.1:5433:5432"          # 이 PC에서만 접속. 5433: Windows에 PostgreSQL이 깔려 있으면 5432를 이미 쓰고 있어서(WSL mirrored 네트워크)
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./db/sql:/docker-entrypoint-initdb.d:ro   # 처음 한 번 테이블·뷰·기준 정보 생성
@@ -74,16 +74,13 @@ services:
       retries: 30
     restart: unless-stopped
 
-  kafka-init:                          # 토픽 생성(키 call_id 기준 3개 파티션, 보관 7일). 한 번 돌고 끝남
+  kafka-init:                          # 토픽 생성(kafka/topics.txt). 한 번 돌고 끝남
     image: apache/kafka:3.9.0
     depends_on:
       kafka: { condition: service_healthy }
-    entrypoint: ["/bin/sh", "-c"]
-    command:
-      - |
-        for t in call.lifecycle call.anger call.abuse call.termination agent.report agent.feedback agent.control protection.action; do
-          /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 --create --if-not-exists --topic $$t --partitions 3 --replication-factor 1 --config retention.ms=604800000
-        done
+    volumes:
+      - ./kafka:/kafka:ro
+    entrypoint: ["/bin/sh", "/kafka/create_topics.sh"]
     restart: "no"
 
   jobmanager:
@@ -109,6 +106,26 @@ services:
     mem_limit: 1400m
     cpus: 1.5
     depends_on: [jobmanager]
+    restart: unless-stopped
+
+  grafana:                             # 관리자 분석 화면 http://localhost:3000 (보기는 로그인 없이, 편집은 admin)
+    image: grafana/grafana:11.4.0
+    container_name: cushion-grafana
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-cushion_dev}   # 로컬 개발용
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/cushion-ops.json
+      GF_DATE_FORMATS_DEFAULT_TIMEZONE: Asia/Seoul
+    ports:
+      - "127.0.0.1:3000:3000"
+    volumes:
+      - ../dashboard/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ../dashboard/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    mem_limit: 300m
+    cpus: 0.5
+    depends_on:
+      postgres: { condition: service_healthy }
     restart: unless-stopped
 
   flink-sql:                           # docker compose run --rm flink-sql  → 작업 제출 후 끝남

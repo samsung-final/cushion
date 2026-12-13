@@ -1,0 +1,15 @@
+apiVersion: 1
+datasources:
+  - name: cushion-postgres
+    uid: cushion-pg
+    type: grafana-postgresql-datasource
+    url: postgres:5432
+    user: grafana                       # 읽기 전용(mart_* 뷰만). data-platform/db/sql/04_roles.sql
+    secureJsonData:
+      password: grafana_dev             # 로컬 개발용
+    jsonData:
+      database: cushion
+      sslmode: disable
+      postgresVersion: 1600
+      timescaledb: false
+    isDefault: true

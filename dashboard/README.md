@@ -1,16 +1,114 @@
 # dashboard
 
-사내 관리자 대시보드와 손익분기 계산기입니다. 세부 구성은 검토 중입니다. 운영 데이터는 사내에만 있으므로 사내 PostgreSQL에 연결합니다.
+쿠션 화면 세 가지. 운영 데이터는 사내 PostgreSQL에만 있다. 모델 버전별 성능 대시보드는 Databricks(데이터 인프라 담당).
 
-| 화면 | 보는 것 | 갱신 |
+| 화면 | 주소 | 만든 도구 | 데이터 |
+|---|---|---|---|
+| 상담원 화면 · 관리자 알림·현황 · 손익분기 계산기 | http://localhost:5173 (개발) / :8000 (빌드본) | React + Vite + Mantine (`web/`) | 백엔드 `api/` |
+| 관리자 분석 화면 | http://localhost:3000 | Grafana (`grafana/`) | PostgreSQL `mart_*` 뷰 |
+
+- **백엔드 `api/main.py` (FastAPI):** 알림(`protection.action` 토픽)을 WebSocket으로 화면에 바로 보냄(1초 이내 목표), 상담원 버튼·설정을 Kafka 토픽으로 보냄(DB에 직접 쓰지 않음), `mart_*` 뷰를 읽어 화면에 줌, 관리자 "확인·완료" 버튼, 하루 분석 뷰 5분마다 새로 고침.
+- 화면은 테이블이 아니라 **`mart_*` 뷰만** 읽는다. 뷰 설명은 `../docs/db_erd.md`, 이벤트 형식은 `../contracts/events.md`.
+
+## 디자인 작업 (Kafka·Flink 없이)
+
+필요한 것: Docker Desktop(WSL 연동 켜기), Python 3.11+, Node 20+.
+
+```bash
+# 1. DB와 Grafana만 띄우고 가짜 7일치 데이터 넣기 (메모리 약 400MB)
+cd data-platform
+docker compose up -d postgres grafana
+python3 db/seed/seed_fake.py | docker exec -i cushion-postgres psql -U cushion -d cushion -q
+
+# 2. 백엔드 (다른 터미널)
+cd dashboard
+python3 -m venv .venv && .venv/bin/pip install -r api/requirements.txt
+DASHBOARD_DEV=1 .venv/bin/uvicorn api.main:app --port 8000 --reload
+
+# 3. 화면 (다른 터미널) → http://localhost:5173 , 파일을 저장하면 바로 반영
+cd dashboard/web
+npm install
+npm run dev
+```
+
+| 고칠 곳 | 파일 |
+|---|---|
+| 상담원 화면 | `web/src/pages/AgentPage.tsx` |
+| 관리자 알림·현황 | `web/src/pages/AdminPage.tsx` |
+| 손익분기 계산기 | `web/src/pages/CalculatorPage.tsx` |
+| 상단 메뉴·색·글꼴 | `web/src/App.tsx`, `web/src/main.tsx` |
+| Grafana 패널 | 화면에서 고친 뒤 **Share → Export → JSON**으로 `grafana/dashboards/cushion-ops.json` 덮어쓰기 (안 하면 저장소에 안 남음) |
+
+- Kafka 없이 띄우면 화면은 다 보이고, 상담원 버튼(신고·설정)만 503이 난다.
+- **가짜 알림으로 팝업·토스트 보기** (`DASHBOARD_DEV=1`일 때만): `curl -X POST "localhost:8000/api/dev/alert?agent_id=agent-001&rule=threat"` (rule: `exposure_10m`, `exposure_daily`, `report`, `termination`, `threat`)
+- Grafana 편집 로그인: `admin` / `cushion_dev` (보기는 로그인 없이).
+
+## 전체 실행 (알림까지 실시간)
+
+```bash
+cd data-platform
+docker compose up -d --build                     # PostgreSQL·Kafka·Flink·Grafana
+python3 db/seed/seed_fake.py --agents-only | docker exec -i cushion-postgres psql -U cushion -d cushion -q
+docker compose run --rm flink-sql
+KAFKA_BOOTSTRAP=localhost:9092 python3 ../engine/sim/call_simulator.py --agents 12 --minutes 10 --hot agent-001
+```
+그다음 위 2·3번(백엔드·화면). `agent-001`은 화난 고객만 받아 약 1분 뒤 휴식 권고 알림이 뜬다.
+
+## 주소·포트
+
+| 무엇 | 이 PC에서 | 비고 |
 |---|---|---|
-| 보호 조치 알림 | 휴식 권고, 업무 전환 권고, 신고·종료 | 1초 이내. 주기적으로 다시 읽지 않고 `protection.action` 토픽을 받아 화면으로 바로 전송 |
-| 실시간 운영 화면 | 통화 중 상담원, 분노 점수, 노출 현황 | 수 초 |
-| 분석·보고 화면 | 일·주 추이, 팀별 노출, 변환 사용률 | 수 분 |
-| 손익분기 계산기 | 상담원 수·이직률·월급·교육·숙련 기간·도입 비용을 넣으면 본전에 필요한 이직률 감소폭(%p) 계산 | 입력 즉시 |
+| PostgreSQL | `localhost:5433` | 5432가 아님(Windows에 PostgreSQL이 깔려 있으면 5432를 이미 씀). 계정 `cushion`/`cushion_dev`(로컬 개발용) |
+| Kafka | `localhost:9092` | |
+| 백엔드 | `localhost:8000` | 빌드된 화면(`web/dist`)도 같이 제공 |
+| 화면 개발 서버 | `localhost:5173` | `/api`, `/ws`는 8000으로 넘김 |
+| Grafana | `localhost:3000` | |
+| Flink 화면 | `localhost:8081` | |
 
-후보 도구: Grafana 등 PostgreSQL 연결 도구, 또는 직접 만든 웹 화면(알림 전송·계산기용).
+모든 포트는 `127.0.0.1`에만 열려 **그 PC에서만** 접속된다. 각자 자기 PC에서 띄워 작업한다.
 
-모델 버전별 성능을 보는 **모델 대시보드는 Databricks**에 있고 데이터 인프라 담당입니다.
+## 손익분기 계산기
 
-검증 실험도 이 폴더에서 관리합니다: 체감 스트레스 실험(버튼식·자동식 비교 포함).
+1명 이직 비용 = 채용·교육비 + 월급 × 숙련 기간 × 숙련 전 생산성 손실. 필요한 이직률 감소폭(%p) = 연간 도입 비용 ÷ (상담원 수 × 1명 이직 비용) × 100. 기본값은 예시이며 근거 있는 업계 수치가 아니다.
+
+## AI 도구로 작업할 때 (Claude Code·Cursor·Copilot 등에 이 절을 그대로 주면 됨)
+
+**맡은 일:** `dashboard/web`(React 화면)과 `dashboard/grafana`(분석 화면)의 디자인·사용성 개선. 데이터 구조와 백엔드 동작은 바꾸지 않는다.
+
+**먼저 읽을 것:** 이 README → `web/src/api.ts`(화면이 받는 데이터 타입·호출 함수 전부) → 고칠 페이지 파일 하나.
+
+**구조**
+- `web/src/main.tsx`: Mantine 테마(색 `teal`, 글꼴)·알림 위치. 전체 색·글꼴은 여기서 바꾼다.
+- `web/src/App.tsx`: 상단 메뉴. 페이지 전환은 주소 끝 `#agent` / `#admin` / `#calc`.
+- `web/src/pages/*.tsx`: 페이지 3개. 각 페이지가 `api.ts`의 함수로 데이터를 받는다.
+- `web/src/api.ts`: 타입(`Me`, `LiveRow`, `ProtectionRow`, `Alert`), 백엔드 호출, 알림 WebSocket, 한글 라벨(`RULE_LABEL`, `KIND_LABEL`, `VOICES`).
+- UI 라이브러리: Mantine 7 (`@mantine/core`, `@mantine/notifications`, `@mantine/hooks`). 차트가 필요하면 `@mantine/charts`(Recharts 기반)를 추가한다.
+
+**지킬 것**
+1. 화면 글자는 한국어. 쉬운 말로(예: "baseline" 대신 "평소 목소리").
+2. `api.ts`의 타입·필드 이름을 바꾸지 않는다. 백엔드(`api/main.py`)와 DB 뷰(`data-platform/db/sql/02_views.sql`)가 그 이름으로 준다. 필요한 데이터가 없으면 직접 만들지 말고 담당자에게 요청한다.
+3. 화면에서 DB에 직접 쓰거나 SQL을 부르지 않는다. 데이터는 `api.ts` 함수로만.
+4. 상담원 화면은 통화 중에 보는 화면이다. 큰 글자, 한눈에 보이는 상태, 깜빡임·소리 같은 자극 최소화.
+5. 분노 점수 색 기준: 0.7 이상 빨강, 0.4 이상 주황, 그 아래 초록(`AgentPage`, `AdminPage` 두 곳). 바꾸면 두 곳 다.
+6. 손익분기 계산기의 계산식은 바꾸지 않는다(위 "손익분기 계산기" 절). 기본값을 "업계 평균"처럼 표시하지 않는다.
+7. 새 패키지는 꼭 필요할 때만. `node_modules/`, `dist/`, `.venv/`는 커밋하지 않는다(.gitignore에 있음).
+8. 녹음·음성 파일, 실제 상담원 이름·통화 내용은 저장소에 넣지 않는다. 화면 예시는 가짜 데이터(`seed_fake.py`)만.
+
+**작업 순서**
+1. 위 "디자인 작업" 절대로 DB·Grafana·백엔드(`DASHBOARD_DEV=1`)·`npm run dev`를 띄운다.
+2. 고친다. 알림 팝업·토스트는 `curl -X POST "localhost:8000/api/dev/alert?agent_id=agent-001&rule=threat"`로 확인.
+3. 끝나면 반드시 `cd dashboard/web && npm run build`가 에러 없이 끝나는지 확인(타입 검사 포함).
+4. 브랜치를 새로 만들어(`design/...`) PR로 올린다. main에 바로 push하지 않는다.
+
+**Grafana 패널을 고칠 때:** `grafana/dashboards/cushion-ops.json`을 직접 고치거나, 화면에서 고친 뒤 JSON으로 내보내 덮어쓴다. 쿼리는 `mart_*` 뷰만 쓴다(Grafana 계정은 읽기 전용이라 다른 테이블은 권한 오류). 데이터 원본 uid는 `cushion-pg`. 파일을 저장하면 Grafana가 10초 안에 다시 읽는다(브라우저 새로 고침).
+
+**자주 나는 문제**
+- 화면이 "불러오지 못했습니다": 백엔드(8000)가 꺼졌거나 DB가 안 떠 있음 → `curl localhost:8000/api/health`.
+- 백엔드가 DB 연결 시간 초과: DB 포트는 **5433**. 5432로 접속하면 Windows의 다른 PostgreSQL에 붙는다.
+- 상담원 화면 숫자가 다 0·"대기": 가짜 데이터는 지난 통화라 실시간 값이 없다. 움직이는 값을 보려면 "전체 실행" 절의 시뮬레이터를 돌린다(Kafka·Flink 필요).
+- 신고·설정 버튼이 503: Kafka 없이 띄워서 정상. 디자인만 볼 때는 무시.
+
+## 남은 것
+
+- 검증 실험(체감 스트레스, 버튼식·자동식 비교)은 이 폴더에서 따로 관리 예정.
+- 로그인·권한: 지금은 상담원을 화면에서 고른다(시연용). 실제 도입 시에는 로그인한 상담원으로 고정해야 한다.

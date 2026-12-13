@@ -18,6 +18,29 @@ KAFKA_BOOTSTRAP=localhost:9092 python3 ../engine/sim/call_simulator.py --agents 
 - 가상 통화 생성기의 `--agents`는 DB에 넣은 상담원 수(12)를 넘기지 않는다. 없는 상담원 ID는 외래 키에 걸려 Flink 작업이 3번 재시작 후 멈춘다.
 - 학습·시연 중에는 `docker compose stop`으로 메모리를 돌려받는다.
 
+### 접속 정보 (로컬 개발용, 이 PC에서만 접속됨)
+
+| 무엇 | 값 |
+|---|---|
+| PostgreSQL | host `localhost`, port **`5433`**, database `cushion`, user `cushion`, password `cushion_dev` (전체 권한) |
+| PostgreSQL 읽기 전용 | user `grafana`, password `grafana_dev` (`mart_*` 뷰만, `db/sql/04_roles.sql`) |
+| Kafka | `localhost:9092` (컨테이너끼리는 `kafka:29092`). 토픽 목록 `kafka/topics.txt` |
+| Flink 화면 | http://localhost:8081 |
+| Grafana | http://localhost:3000, 편집 `admin` / `cushion_dev` |
+
+- 포트가 5432가 아니라 5433인 이유: Windows에 PostgreSQL이 깔려 있으면 5432를 이미 써서 그쪽에 붙는다.
+- 비밀번호는 `docker-compose.yml`의 기본값이다. 바꾸려면 이 폴더에 `.env`를 만들어 `POSTGRES_PASSWORD=...`(Git에 안 올라감), `flink/jobs/cushion.sql`의 JDBC 비밀번호도 같이 바꾼다. **DB를 처음 만들 때만 적용**되므로 바꾼 뒤엔 `docker compose down -v`로 지우고 다시 띄운다.
+- 실제 운영 데이터를 넣을 때는 기본 비밀번호를 쓰지 않는다.
+
+### 폴더
+
+| 폴더 | 내용 |
+|---|---|
+| `db/` | 테이블·뷰·역할 SQL(`sql/`, DB를 처음 만들 때 번호 순서로 실행), 가짜 데이터(`seed/`) |
+| `kafka/` | 토픽 목록과 생성 스크립트 |
+| `flink/` | Flink 이미지와 작업 SQL |
+| `ingest/` | AI Hub 데이터 받기(학습용) |
+
 ## 사내 영역 (운영 데이터는 사내에만)
 
 | 구성 요소 | 역할 |
