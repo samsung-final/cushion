@@ -76,7 +76,8 @@ erDiagram
         uuid event_id PK
         varchar(24) call_id FK
         varchar(16) agent_id FK
-        smallint keyword_id FK
+        smallint keyword_id FK "NULL = 낱말 미상"
+        abuse_kind kind "profanity|threat"
         timestamptz(3) event_time
         integer offset_ms "통화 시작부터, 녹음 구간 찾기용"
         integer segment_seq
@@ -134,10 +135,6 @@ erDiagram
         real anger_avg "CHECK 0~1"
         real anger_max "CHECK 0~1"
         real converted_ratio "CHECK 0~1"
-        smallint mutes
-        smallint threat_alerts
-        smallint reports
-        smallint terminations
     }
     conversion_usage_1d {
         varchar(16) agent_id PK
@@ -200,3 +197,13 @@ erDiagram
 
 1. 보관 기간: 1분 집계와 이벤트 표를 얼마나 둘지(예: 1분 집계 90일, 보호 조치는 삭제하지 않음).
 2. 아키텍처 4.6절 표에 없는 새 테이블: `teams`, `model_versions`, `kws_keywords`, `abuse_events`, `agent_reports`, `agent_feedback`, `setting_changes`. 확정되면 `contracts/`에 넣는다.
+
+## 구현 (12/13)
+
+- 실제 SQL: `data-platform/db/sql/` (01 스키마, 02 화면 뷰, 03 기준 정보). 이벤트 형식: `contracts/events.md`. Flink 작업: `data-platform/flink/jobs/cushion.sql`.
+- 설계에서 바꾼 점
+  - `agent_exposure_1m`에서 묵음·협박·신고·종료 횟수 칸을 뺐다. `mart_admin_daily`가 `abuse_events`·`agent_reports`에서 바로 센다(Flink 1.20에서 시간 칸이 있는 UNION ALL이 플래너 오류를 내서, 여러 토픽을 한 집계로 합치지 않았다).
+  - `abuse_events.keyword_id`는 NULL 허용, `kind` 칸 추가. 지금 욕설 필터는 조각마다 묵음 여부·점수만 알려 주고 낱말은 알려 주지 않는다.
+  - `agent_status_live`는 통화 중 조각으로만 갱신한다. 통화가 끝났는지는 화면 뷰가 `calls.ended_at`으로 판단해 대기로 보여 준다.
+  - `protection_actions`는 트리거가 처음 시각과 관리자가 처리한 상태를 지킨다(Flink가 같은 조치를 다시 보내도 되돌아가지 않음).
+
