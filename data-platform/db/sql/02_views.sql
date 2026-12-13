@@ -70,6 +70,13 @@ LEFT JOIN kws_keywords k USING (keyword_id)
 GROUP BY 1, 2, 3, 4;
 CREATE UNIQUE INDEX mart_admin_abuse_key ON mart_admin_abuse (day, kind, word, action);
 
+-- 관리자 분 단위 추이(Grafana 시계열용)
+CREATE VIEW mart_admin_minutes AS
+SELECT x.window_start, x.agent_id, a.display_name, t.name AS team, x.abuse_ms, x.anger_avg, x.anger_max, x.converted_ratio
+FROM agent_exposure_1m x
+JOIN agents a USING (agent_id)
+JOIN teams t USING (team_id);
+
 -- 상담원 화면: 자기 행만. 상담원 화면 서버가 요청마다 트랜잭션 안에서 SELECT set_config('cushion.agent_id', 'agent-007', true) 를 한다.
 -- (true = 그 트랜잭션에서만. 연결을 돌려 쓰는 풀에서 다음 사람에게 새지 않게. SQL 접속은 화면 서버만 갖는다)
 -- 욕설 낱말 칸은 넣지 않는다(상담원이 들은 욕을 화면에 다시 띄우지 않기 위해).
@@ -110,7 +117,7 @@ $$;
 CREATE ROLE cushion_admin_ro NOLOGIN;
 CREATE ROLE cushion_agent_ro NOLOGIN;
 GRANT USAGE ON SCHEMA public TO cushion_admin_ro, cushion_agent_ro;
-GRANT SELECT ON mart_admin_live, mart_admin_protection, mart_admin_daily, mart_admin_abuse TO cushion_admin_ro;
+GRANT SELECT ON mart_admin_live, mart_admin_protection, mart_admin_daily, mart_admin_abuse, mart_admin_minutes TO cushion_admin_ro;
 GRANT SELECT ON mart_agent_me TO cushion_agent_ro;
 
 COMMIT;

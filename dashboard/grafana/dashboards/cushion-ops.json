@@ -1,0 +1,404 @@
+{
+ "uid": "cushion-ops",
+ "title": "쿠션 운영·분석",
+ "timezone": "Asia/Seoul",
+ "refresh": "5s",
+ "schemaVersion": 39,
+ "time": {
+  "from": "now-7d",
+  "to": "now"
+ },
+ "panels": [
+  {
+   "id": 1,
+   "title": "통화 중 상담원",
+   "type": "stat",
+   "datasource": {
+    "type": "grafana-postgresql-datasource",
+    "uid": "cushion-pg"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 0,
+    "w": 6,
+    "h": 4
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "cushion-pg"
+     },
+     "rawQuery": true,
+     "editorMode": "code",
+     "format": "table",
+     "rawSql": "SELECT count(*) FILTER (WHERE state='in_call') AS \"통화 중\" FROM mart_admin_live"
+    }
+   ],
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
+    },
+    "colorMode": "value",
+    "graphMode": "none"
+   }
+  },
+  {
+   "id": 2,
+   "title": "변환 중",
+   "type": "stat",
+   "datasource": {
+    "type": "grafana-postgresql-datasource",
+    "uid": "cushion-pg"
+   },
+   "gridPos": {
+    "x": 6,
+    "y": 0,
+    "w": 6,
+    "h": 4
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "cushion-pg"
+     },
+     "rawQuery": true,
+     "editorMode": "code",
+     "format": "table",
+     "rawSql": "SELECT count(*) FILTER (WHERE conversion_on) AS \"변환 중\" FROM mart_admin_live"
+    }
+   ],
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
+    },
+    "colorMode": "value",
+    "graphMode": "none"
+   }
+  },
+  {
+   "id": 3,
+   "title": "처리 안 한 보호 조치",
+   "type": "stat",
+   "datasource": {
+    "type": "grafana-postgresql-datasource",
+    "uid": "cushion-pg"
+   },
+   "gridPos": {
+    "x": 12,
+    "y": 0,
+    "w": 6,
+    "h": 4
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "cushion-pg"
+     },
+     "rawQuery": true,
+     "editorMode": "code",
+     "format": "table",
+     "rawSql": "SELECT count(*) AS \"대기\" FROM mart_admin_protection WHERE status='open'"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "green",
+        "value": null
+       },
+       {
+        "color": "red",
+        "value": 1
+       }
+      ]
+     }
+    }
+   },
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
+    },
+    "colorMode": "value",
+    "graphMode": "none"
+   }
+  },
+  {
+   "id": 4,
+   "title": "오늘 협박 감지",
+   "type": "stat",
+   "datasource": {
+    "type": "grafana-postgresql-datasource",
+    "uid": "cushion-pg"
+   },
+   "gridPos": {
+    "x": 18,
+    "y": 0,
+    "w": 6,
+    "h": 4
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "cushion-pg"
+     },
+     "rawQuery": true,
+     "editorMode": "code",
+     "format": "table",
+     "rawSql": "SELECT coalesce(sum(events),0) AS \"협박\" FROM mart_admin_abuse WHERE kind='threat' AND day=(now() AT TIME ZONE 'Asia/Seoul')::date"
+    }
+   ],
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ]
+    },
+    "colorMode": "value",
+    "graphMode": "none"
+   }
+  },
+  {
+   "id": 5,
+   "title": "상담원별 폭언 노출(1분, 초)",
+   "type": "timeseries",
+   "datasource": {
+    "type": "grafana-postgresql-datasource",
+    "uid": "cushion-pg"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 4,
+    "w": 16,
+    "h": 9
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "cushion-pg"
+     },
+     "rawQuery": true,
+     "editorMode": "code",
+     "format": "time_series",
+     "rawSql": "SELECT window_start AS time, display_name AS metric, abuse_ms/1000.0 AS value FROM mart_admin_minutes WHERE $__timeFilter(window_start) ORDER BY 1"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "s",
+     "custom": {
+      "drawStyle": "bars",
+      "stacking": {
+       "mode": "normal"
+      },
+      "fillOpacity": 70
+     }
+    }
+   }
+  },
+  {
+   "id": 6,
+   "title": "실시간 현황",
+   "type": "table",
+   "datasource": {
+    "type": "grafana-postgresql-datasource",
+    "uid": "cushion-pg"
+   },
+   "gridPos": {
+    "x": 16,
+    "y": 4,
+    "w": 8,
+    "h": 9
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "cushion-pg"
+     },
+     "rawQuery": true,
+     "editorMode": "code",
+     "format": "table",
+     "rawSql": "SELECT display_name AS \"상담원\", team AS \"팀\", CASE state WHEN 'in_call' THEN '통화 중' WHEN 'resting' THEN '휴식' ELSE '대기' END AS \"상태\", round(anger_now::numeric,2) AS \"분노\", CASE WHEN conversion_on THEN '변환 중' ELSE '' END AS \"변환\", abuse_ms_10m/1000 AS \"직전 10분 노출(초)\" FROM mart_admin_live ORDER BY anger_now DESC NULLS LAST"
+    }
+   ]
+  },
+  {
+   "id": 7,
+   "title": "팀별 오늘 노출(분)",
+   "type": "barchart",
+   "datasource": {
+    "type": "grafana-postgresql-datasource",
+    "uid": "cushion-pg"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 13,
+    "w": 8,
+    "h": 8
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "cushion-pg"
+     },
+     "rawQuery": true,
+     "editorMode": "code",
+     "format": "table",
+     "rawSql": "SELECT team AS \"팀\", round(sum(abuse_ms)/60000.0,1) AS \"노출(분)\" FROM mart_admin_daily WHERE day=(now() AT TIME ZONE 'Asia/Seoul')::date GROUP BY 1 ORDER BY 1"
+    }
+   ]
+  },
+  {
+   "id": 8,
+   "title": "하루 변환 사용률(분노 구간 중 변환된 비율)",
+   "type": "timeseries",
+   "datasource": {
+    "type": "grafana-postgresql-datasource",
+    "uid": "cushion-pg"
+   },
+   "gridPos": {
+    "x": 8,
+    "y": 13,
+    "w": 8,
+    "h": 8
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "cushion-pg"
+     },
+     "rawQuery": true,
+     "editorMode": "code",
+     "format": "time_series",
+     "rawSql": "SELECT day::timestamp AS time, team AS metric, round(sum(converted_ms)::numeric/nullif(sum(anger_ms),0),3) AS value FROM mart_admin_daily WHERE $__timeFilter(day::timestamp) GROUP BY 1,2 ORDER BY 1"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "unit": "percentunit",
+     "min": 0,
+     "max": 1
+    }
+   }
+  },
+  {
+   "id": 9,
+   "title": "욕설·협박 추이(하루)",
+   "type": "timeseries",
+   "datasource": {
+    "type": "grafana-postgresql-datasource",
+    "uid": "cushion-pg"
+   },
+   "gridPos": {
+    "x": 16,
+    "y": 13,
+    "w": 8,
+    "h": 8
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "cushion-pg"
+     },
+     "rawQuery": true,
+     "editorMode": "code",
+     "format": "time_series",
+     "rawSql": "SELECT day::timestamp AS time, CASE kind WHEN 'threat' THEN '협박' ELSE '욕설 묵음' END AS metric, sum(events) AS value FROM mart_admin_abuse WHERE $__timeFilter(day::timestamp) GROUP BY 1,2 ORDER BY 1"
+    }
+   ],
+   "fieldConfig": {
+    "defaults": {
+     "custom": {
+      "drawStyle": "bars"
+     }
+    }
+   }
+  },
+  {
+   "id": 10,
+   "title": "보호 조치 기록",
+   "type": "table",
+   "datasource": {
+    "type": "grafana-postgresql-datasource",
+    "uid": "cushion-pg"
+   },
+   "gridPos": {
+    "x": 0,
+    "y": 21,
+    "w": 14,
+    "h": 9
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "cushion-pg"
+     },
+     "rawQuery": true,
+     "editorMode": "code",
+     "format": "table",
+     "rawSql": "SELECT created_at AS \"시각\", display_name AS \"상담원\", team AS \"팀\", rule AS \"규칙\", kind AS \"조치\", evidence_ms/1000 AS \"근거(초)\", status AS \"상태\", CASE WHEN retention_hold THEN '보존' ELSE '' END AS \"녹음\", recording_ref AS \"녹음 번호\" FROM mart_admin_protection WHERE $__timeFilter(created_at) ORDER BY created_at DESC LIMIT 200"
+    }
+   ]
+  },
+  {
+   "id": 11,
+   "title": "상담원별 하루 분석",
+   "type": "table",
+   "datasource": {
+    "type": "grafana-postgresql-datasource",
+    "uid": "cushion-pg"
+   },
+   "gridPos": {
+    "x": 14,
+    "y": 21,
+    "w": 10,
+    "h": 9
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "datasource": {
+      "type": "grafana-postgresql-datasource",
+      "uid": "cushion-pg"
+     },
+     "rawQuery": true,
+     "editorMode": "code",
+     "format": "table",
+     "rawSql": "SELECT day AS \"날짜\", display_name AS \"상담원\", team AS \"팀\", active_minutes AS \"근무(분)\", round(abuse_ms/60000.0,1) AS \"노출(분)\", mutes AS \"묵음\", threat_alerts AS \"협박\", reports AS \"신고\", terminations AS \"종료\", conversion_usage AS \"변환 사용률\" FROM mart_admin_daily WHERE $__timeFilter(day::timestamp) ORDER BY day DESC, abuse_ms DESC"
+    }
+   ]
+  }
+ ],
+ "tags": [
+  "cushion"
+ ],
+ "description": "mart_* 뷰만 읽는다. 하루 분석(mart_admin_daily, mart_admin_abuse)은 5분마다 SELECT refresh_marts();"
+}
