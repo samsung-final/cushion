@@ -8,6 +8,8 @@ evc/demo_stream.py와 같은 계산(그 파일에서 모델·화면만 떼어 �
 환경 변수: DEVICE(cuda/cpu, 기본 자동), CTX_SEC(WavLM 앞쪽 문맥, 기본 GPU 3초·CPU 1초), PORT(기본 7862)
 통합 시연: CUSHION_ALL=1이면 감정 판별기(models/judge3_full.pt)와 옆 filter/ 폴더의 욕설 필터를 같은 조각에 함께 돌린다
   (분노면 자동으로 변환 켜기, 욕설 조각 묵음). KWS_RATE(욕설 문턱, 기본 1), JUDGE_EARLY·JUDGE_BASE(분노 기준, 기본 0.7·0.4), JUDGE_RMS(말로 볼 최소 음량, 기본 0.01)
+이벤트 보내기(통합 시연에서만): KAFKA_BOOTSTRAP(예: localhost:9092)이 있으면 조각마다 contracts/events.md 형식으로 Kafka에 보낸다.
+  AGENT_ID(기본 agent-001)로 상담원을 정한다. 세션 하나 = 통화 하나(/start에서 시작, /end 또는 10분 무응답이면 종료).
 """
 import json
 import os
@@ -92,6 +94,13 @@ if ALL:
     J_RMS = float(os.environ.get("JUDGE_RMS", 0.01))          # 이보다 조용한 조각에서는 판단하지 않음
     RAMP = np.linspace(1, 0, 80, dtype=np.float32)            # 묵음 앞뒤 5ms 페이드
     print(f"통합 시연: 감정 판별기 + 욕설 필터(문턱 rate={os.environ.get('KWS_RATE', 1)}) 켜짐", flush=True)
+EMIT = None
+if ALL and os.environ.get("KAFKA_BOOTSTRAP"):
+    sys.path[:0] = [HERE, os.path.join(HERE, "..", "..", "..", "engine")]   # 묶음에서는 옆 events.py, 저장소에서는 engine/events.py
+    from datetime import datetime, timezone
+    import events
+    EMIT, AGENT_ID = events.Emitter(), os.environ.get("AGENT_ID", "agent-001")
+    print(f"이벤트 보내기 켜짐: {os.environ['KAFKA_BOOTSTRAP']} ({AGENT_ID})", flush=True)
 
 
 def phone(x):
@@ -129,13 +138,27 @@ def join(full, n, held):
 class Stream:
     """한 사람의 실시간 변환 상태. step()에 0.24초(CH샘플)씩 넣으면 같은 길이의 출력이 나온다."""
 
-    def __init__(self):
+    def __init__(self, emit=True):
         self.buf = np.zeros(WIN, np.float32)
         self.hist = torch.zeros(0, 1024, device=DEVICE); self.vhist = torch.zeros(0, 1024, device=DEVICE); self.held = None
         self.acc, self.n, self.on, self.last = torch.zeros(1024, device=DEVICE), 0, 1.0, time.time()
         if ALL:
             self.call, self.jraw, self.k = KWS.new_call(), np.zeros(0, np.float32), 0
             self.bsum, self.bn, self.hold, self.muted, self.info = torch.zeros(1024, device=DEVICE), 0, 0, False, {}
+        self.ev = None
+        if EMIT is not None and emit:
+            self.ev = events.CallEvents(EMIT, AGENT_ID, f"call-{time.strftime('%m%d%H%M%S')}-{uuid.uuid4().hex[:4]}")
+            self.ev.start(datetime.now(timezone.utc))
+
+    def emit(self, enabled, alpha, ms):
+        """조각 하나의 이벤트(call.anger, 묵음이면 call.abuse). 소리 처리 뒤에 보낸다."""
+        st = self.info
+        self.ev.segment(datetime.now(timezone.utc), st.get("p"), {"early": "early", "base": "baseline"}.get(st.get("mode"), "wait"),
+                        self.bn >= J_BASE_N, st["conv"], enabled, self.on >= 0.5, alpha, ms, mute=st["mute"], kws_score=st["kws"])
+
+    def close(self):
+        if self.ev is not None:
+            self.ev.end(datetime.now(timezone.utc)); EMIT.flush(); self.ev = None
 
     def judge(self, chunk):
         """욕설 필터는 조각마다, 감정 판별은 0.48초마다 최근 3초 창으로."""
@@ -192,7 +215,7 @@ class Stream:
 
 
 LOCK, SESSIONS = threading.Lock(), {}
-_w = Stream()                                             # 첫 조각이 느리지 않게 미리 한 번 돌려 둠
+_w = Stream(emit=False)                                       # 첫 조각이 느리지 않게 미리 한 번 돌려 둠
 for _ in range(3):
     _w.step(np.zeros(CH, np.float32), next(iter(VOICES.values())), 0.4, True, True)
 VOICE_OPTS = "".join(f'<option value="{k}">{chr(65 + i)} · {v["name"]}</option>' for i, (k, v) in enumerate(VOICES.items()))
@@ -214,11 +237,15 @@ class Handler(BaseHTTPRequestHandler):
             raw = self.rfile.read(int(self.headers.get("Content-Length", 0)))
             if self.path == "/start":
                 for k in [k for k, s in SESSIONS.items() if time.time() - s.last > 600]:
-                    del SESSIONS[k]
+                    SESSIONS.pop(k).close()
                 sid = uuid.uuid4().hex; SESSIONS[sid] = Stream()
                 print("새 세션 시작", flush=True)
                 self._send(200, json.dumps({"sid": sid}).encode(), "application/json"); return
             sid = self.path.split("sid=")[-1]
+            if self.path.startswith("/end"):
+                if sid in SESSIONS:
+                    SESSIONS.pop(sid).close()
+                self._send(200, b"ok", "text/plain"); return
             chunk = np.frombuffer(raw, dtype=np.float32)
             if sid not in SESSIONS or len(chunk) != CH:
                 self._send(400, b"bad request", "text/plain"); return
@@ -229,6 +256,8 @@ class Handler(BaseHTTPRequestHandler):
                 y = SESSIONS[sid].step(chunk, voice, alpha, self.headers.get("X-Mean", "1") == "1", self.headers.get("X-On", "1") == "1",
                                        self.headers.get("X-Auto", "0") == "1")
             ms = (time.perf_counter() - t0) * 1000
+            if SESSIONS[sid].ev is not None:
+                SESSIONS[sid].emit(self.headers.get("X-On", "1") == "1" or self.headers.get("X-Auto", "0") == "1", alpha, ms)
             extra = {"X-Ms": f"{ms:.0f}"}
             if ALL:                                                  # 화면 표시용: 분노 확률·기준·판단 방식·변환 켜짐·묵음
                 st = SESSIONS[sid].info

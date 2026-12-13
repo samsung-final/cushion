@@ -2,6 +2,22 @@
 
 사내 이벤트 처리(Kafka·Flink·PostgreSQL)와 Databricks 모델 운영 플랫폼을 맡습니다. 설계는 [아키텍처 문서](../docs/architecture.md)에 있습니다.
 
+## 실행 (12/13 구현)
+
+```bash
+cd data-platform
+docker compose up -d --build                     # PostgreSQL·Kafka·Flink (메모리 상한 합계 약 3.5GB). DB만이면 up -d postgres
+python3 db/seed/seed_fake.py --agents-only | docker exec -i cushion-postgres psql -U cushion -d cushion -q   # 상담원 12명
+docker compose run --rm flink-sql                # Flink 작업 제출 (화면 http://localhost:8081)
+pip install confluent-kafka                      # 가상 통화 생성기용
+KAFKA_BOOTSTRAP=localhost:9092 python3 ../engine/sim/call_simulator.py --agents 12 --minutes 10 --hot agent-001
+```
+
+- 대시보드 미리 보기만 필요하면 Kafka·Flink 없이 `python3 db/seed/seed_fake.py | docker exec -i cushion-postgres psql -U cushion -d cushion -q` (가짜 7일치).
+- 대시보드는 `mart_*` 뷰만 읽는다. 알림은 `protection.action` 토픽을 구독한다.
+- 가상 통화 생성기의 `--agents`는 DB에 넣은 상담원 수(12)를 넘기지 않는다. 없는 상담원 ID는 외래 키에 걸려 Flink 작업이 3번 재시작 후 멈춘다.
+- 학습·시연 중에는 `docker compose stop`으로 메모리를 돌려받는다.
+
 ## 사내 영역 (운영 데이터는 사내에만)
 
 | 구성 요소 | 역할 |

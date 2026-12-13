@@ -8,6 +8,7 @@ HERE=$(cd "$(dirname "$0")" && pwd); ROOT=$(cd "$HERE/../../.." && pwd); O=$(rea
 HUB=${KNNVC_HUB:-$HOME/.cache/torch/hub/bshall_knn-vc_master}
 rm -rf "$O"; mkdir -p "$O/models" "$O/voices" "$O/knnvc"
 cp "$HERE/server.py" "$HERE/실행.bat" "$HERE/읽어주세요.txt" "$O/"
+cp "$ROOT/engine/events.py" "$O/"   # 통합 시연에서 KAFKA_BOOTSTRAP을 주면 이벤트를 보낸다
 python3 - "$ROOT/models/evc/demo_stream.py" "$O/page.html" <<'PY'
 import ast, sys
 src = open(sys.argv[1], encoding="utf-8").read()

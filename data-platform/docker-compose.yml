@@ -1,0 +1,125 @@
+# 쿠션 사내 데이터 플랫폼: PostgreSQL · Kafka · Flink (아키텍처 4.2~4.6절)
+#
+# DB만:       docker compose up -d postgres                 (메모리 약 100MB, 대시보드 작업용)
+# 전체:       docker compose up -d --build                  (처음 한 번 Flink 이미지 빌드, 메모리 상한 합계 약 3.5GB)
+# Flink 작업: docker compose run --rm flink-sql             (flink/jobs/cushion.sql 제출. 화면 http://localhost:8081)
+# 멈춤:       docker compose stop                           (학습·시연 중에는 멈춰 두면 메모리를 돌려받는다)
+# 처음부터:   docker compose down -v                        (DB·Kafka 데이터 삭제)
+name: cushion
+
+x-flink-env: &flink-env
+  FLINK_PROPERTIES: |
+    jobmanager.rpc.address: jobmanager
+    rest.address: jobmanager
+    taskmanager.numberOfTaskSlots: 8
+    parallelism.default: 1
+    jobmanager.memory.process.size: 768m
+    taskmanager.memory.process.size: 1280m
+    execution.checkpointing.interval: 10s
+    state.checkpoints.dir: file:///tmp/flink-checkpoints
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: cushion-postgres
+    environment:
+      POSTGRES_DB: cushion
+      POSTGRES_USER: cushion
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-cushion_dev}   # 로컬 개발용. 바꾸려면 같은 폴더 .env에(.env는 Git에 안 올라감). flink/jobs/cushion.sql도 같이 바꾼다
+      TZ: UTC
+      PGTZ: UTC
+    ports:
+      - "127.0.0.1:5432:5432"          # 이 PC에서만 접속
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./db/sql:/docker-entrypoint-initdb.d:ro   # 처음 한 번 테이블·뷰·기준 정보 생성
+    mem_limit: 512m                    # WSL 메모리 부족으로 꺼진 적이 있어 상한을 둔다
+    cpus: 1.0
+    command: ["postgres", "-c", "shared_buffers=64MB", "-c", "max_connections=40", "-c", "timezone=UTC"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cushion -d cushion"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  kafka:                               # KRaft 단일 브로커(Zookeeper 없음). 보관 7일
+    image: apache/kafka:3.9.0
+    container_name: cushion-kafka
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: INTERNAL://:29092,EXTERNAL://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:29092,EXTERNAL://localhost:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_LOG_RETENTION_HOURS: 168
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"   # 토픽은 kafka-init이 정해진 것만 만든다
+      KAFKA_HEAP_OPTS: -Xms256m -Xmx512m
+    ports:
+      - "127.0.0.1:9092:9092"          # 엔진·가상 통화 생성기는 localhost:9092로
+    volumes:
+      - kafkadata:/var/lib/kafka/data
+    mem_limit: 1g
+    cpus: 1.0
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 >/dev/null 2>&1"]
+      interval: 5s
+      timeout: 10s
+      retries: 30
+    restart: unless-stopped
+
+  kafka-init:                          # 토픽 생성(키 call_id 기준 3개 파티션, 보관 7일). 한 번 돌고 끝남
+    image: apache/kafka:3.9.0
+    depends_on:
+      kafka: { condition: service_healthy }
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        for t in call.lifecycle call.anger call.abuse call.termination agent.report agent.feedback agent.control protection.action; do
+          /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 --create --if-not-exists --topic $$t --partitions 3 --replication-factor 1 --config retention.ms=604800000
+        done
+    restart: "no"
+
+  jobmanager:
+    build: ./flink
+    image: cushion-flink:1.20
+    container_name: cushion-flink-jm
+    command: jobmanager
+    environment: *flink-env
+    ports:
+      - "127.0.0.1:8081:8081"          # Flink 화면
+    mem_limit: 900m
+    cpus: 1.0
+    depends_on:
+      kafka-init: { condition: service_completed_successfully }
+      postgres: { condition: service_healthy }
+    restart: unless-stopped
+
+  taskmanager:
+    image: cushion-flink:1.20
+    container_name: cushion-flink-tm
+    command: taskmanager
+    environment: *flink-env
+    mem_limit: 1400m
+    cpus: 1.5
+    depends_on: [jobmanager]
+    restart: unless-stopped
+
+  flink-sql:                           # docker compose run --rm flink-sql  → 작업 제출 후 끝남
+    image: cushion-flink:1.20
+    profiles: ["jobs"]
+    command: ["/opt/flink/bin/sql-client.sh", "-f", "/jobs/cushion.sql"]
+    environment: *flink-env
+    volumes:
+      - ./flink/jobs:/jobs:ro
+    depends_on: [jobmanager, taskmanager]
+
+volumes:
+  pgdata:
+  kafkadata:
