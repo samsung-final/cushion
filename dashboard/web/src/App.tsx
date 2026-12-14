@@ -1,14 +1,16 @@
-import { AppShell, Group, SegmentedControl, Text, Anchor } from "@mantine/core";
 import { useEffect, useState } from "react";
 import AdminPage from "./pages/AdminPage";
 import AgentPage from "./pages/AgentPage";
-import CalculatorPage from "./pages/CalculatorPage";
 
-type Page = "agent" | "admin" | "calc";
+type Page = "agent" | "admin";
 const GRAFANA = "http://localhost:3000/d/cushion-ops";
+const PAGES: { id: Page; label: string }[] = [
+  { id: "agent", label: "상담원" },
+  { id: "admin", label: "관리자 상황판" },
+];
 
-// 주소 끝(#agent, #admin, #calc)으로 화면을 고른다
-const fromHash = (): Page => (["agent", "admin", "calc"].includes(location.hash.slice(1)) ? (location.hash.slice(1) as Page) : "agent");
+// 주소 끝(#agent, #admin)으로 화면을 고른다. 링크라서 새 탭으로도 열 수 있다
+const fromHash = (): Page => (PAGES.some((p) => p.id === location.hash.slice(1)) ? (location.hash.slice(1) as Page) : "agent");
 
 export default function App() {
   const [page, setPage] = useState<Page>(fromHash());
@@ -19,33 +21,20 @@ export default function App() {
   }, []);
 
   return (
-    <AppShell header={{ height: 56 }} padding="md">
-      <AppShell.Header px="md">
-        <Group h="100%" justify="space-between">
-          <Text fw={700} size="lg">
-            쿠션
-          </Text>
-          <Group>
-            <SegmentedControl
-              value={page}
-              onChange={(v) => (location.hash = v)}
-              data={[
-                { value: "agent", label: "상담원 화면" },
-                { value: "admin", label: "관리자 알림·현황" },
-                { value: "calc", label: "손익분기 계산기" },
-              ]}
-            />
-            <Anchor href={GRAFANA} target="_blank" size="sm">
-              분석 화면(Grafana)
-            </Anchor>
-          </Group>
-        </Group>
-      </AppShell.Header>
-      <AppShell.Main>
+    <div className="app">
+      <header className="topbar">
+        <strong translate="no">쿠션</strong>
+        <nav aria-label="화면">
+          {PAGES.map((p) => (
+            <a key={p.id} href={`#${p.id}`} aria-current={page === p.id ? "page" : undefined}>{p.label}</a>
+          ))}
+        </nav>
+        <a href={GRAFANA} target="_blank" rel="noreferrer" className="topbar-right">분석(Grafana)</a>
+      </header>
+      <main className="app-main">
         {page === "agent" && <AgentPage />}
         {page === "admin" && <AdminPage />}
-        {page === "calc" && <CalculatorPage />}
-      </AppShell.Main>
-    </AppShell>
+      </main>
+    </div>
   );
 }

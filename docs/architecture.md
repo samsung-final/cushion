@@ -120,7 +120,7 @@ flowchart TB
 | Kafka·Flink·PostgreSQL·원본 수집기·모델 지표 집계, Databricks 학습 데이터·모델 대시보드 | `data-platform/` | 데이터 인프라 |
 | 이벤트 형식, 테이블 구조 | `contracts/` | 데이터 인프라(전원 합의) |
 | 감정 판별·감정 변환 모델 학습, MLflow 재학습·모델 등록 | `models/` | 감정 변환 모델 |
-| 관리자 대시보드(사내), 손익분기 계산기 | `dashboard/` | 대시보드·검증 |
+| 관리자 대시보드(사내) | `dashboard/` | 대시보드·검증 |
 
 ### 4.1 쿠션 엔진 (담당: 실시간 음성)
 
