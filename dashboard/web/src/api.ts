@@ -16,6 +16,9 @@ export type Me = {
   abuse_ms_today: number;
   reports_today: number;
   open_rest_actions: number;
+  updated_at: string | null;
+  call_started_at: string | null;
+  calls_today: number;
 };
 
 export type LiveRow = {
@@ -29,6 +32,10 @@ export type LiveRow = {
   abuse_ms_10m: number;
   voice_id: string | null;
   strength: number | null;
+  call_started_at: string | null;
+  calls_today: number;
+  abuse_ms_today: number;
+  open_actions: number;
 };
 
 export type ProtectionRow = {
@@ -131,3 +138,29 @@ export const sec = (ms: number | null | undefined) => `${Math.round((ms ?? 0) / 
 export const min = (ms: number | null | undefined) => `${Math.round((ms ?? 0) / 60000)}분`;
 export const kst = (iso: string) =>
   new Date(iso).toLocaleTimeString("ko-KR", { timeZone: "Asia/Seoul", hour: "2-digit", minute: "2-digit", second: "2-digit" });
+
+// 보호 규칙 기준(data-platform/flink/jobs/cushion.sql과 같게)
+export const EXPOSURE_10M_MS = 60_000;      // 직전 10분 폭언 노출 60초 → 휴식 권고
+export const EXPOSURE_DAY_MS = 1_800_000;   // 하루 30분 → 업무 전환 권고
+
+// 상태 색(차트 계열색과 겹치지 않게 고정, 항상 글자와 함께 씀)
+export const STATUS = { good: "#0aac23", warning: "#fbb315", serious: "#f18a59", critical: "#dc3c3d", idle: "#868e96" } as const;
+
+// 분노 점수 → 3단계(감정 판별기 기준 0.4·0.7과 같게)
+export function angerLevel(v: number | null): { label: string; color: string } {
+  if (v === null) return { label: "판단 전", color: STATUS.idle };
+  if (v >= 0.7) return { label: "화남", color: STATUS.critical };
+  if (v >= 0.4) return { label: "주의", color: STATUS.warning };
+  return { label: "평온", color: STATUS.good };
+}
+
+export const STATE_LABEL: Record<string, string> = { in_call: "통화 중", idle: "대기", resting: "휴식" };
+
+// 통화 시간 mm:ss (1시간 넘으면 h:mm:ss)
+export function elapsed(fromIso: string | null, now: number): string {
+  if (!fromIso) return "";
+  const s = Math.max(0, Math.floor((now - new Date(fromIso).getTime()) / 1000));
+  const hh = Math.floor(s / 3600), mm = Math.floor((s % 3600) / 60), ss = s % 60;
+  const p = (n: number) => String(n).padStart(2, "0");
+  return hh ? `${hh}:${p(mm)}:${p(ss)}` : `${p(mm)}:${p(ss)}`;
+}

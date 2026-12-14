@@ -10,6 +10,18 @@
 - **백엔드 `api/main.py` (FastAPI):** 알림(`protection.action` 토픽)을 WebSocket으로 화면에 바로 보냄(1초 이내 목표), 상담원 버튼·설정을 Kafka 토픽으로 보냄(DB에 직접 쓰지 않음), `mart_*` 뷰를 읽어 화면에 줌, 관리자 "확인·완료" 버튼, 하루 분석 뷰 5분마다 새로 고침.
 - 화면은 테이블이 아니라 **`mart_*` 뷰만** 읽는다. 뷰 설명은 `../docs/db_erd.md`, 이벤트 형식은 `../contracts/events.md`.
 
+## 화면 구성 원칙 (12/14)
+
+- **상담원 화면 = 오른쪽 패널(약 380px).** 상담원은 하루 종일 기존 상담 프로그램(CRM)을 보므로 쿠션은 옆에 붙는 패널만 더한다. 왼쪽 회색 영역은 CRM 자리 표시(가짜 고객 정보를 그리지 않음).
+  - 위에서부터: 상태·통화 시간 → 지금 듣는 목소리(변환 여부)와 고객 감정 3단계(평온·주의·화남) → 변환 방식 한 줄(화날 때만·항상·끄기) → 신고(사유 고르면 바로 전송) → 오늘 노출과 기준 막대(10분 60초, 하루 30분)
+  - 알림은 통화를 가리는 팝업 대신 패널 위쪽 띠로, 상담원이 닫을 때까지 남김
+- **관리자 화면 = 상황판.** 벽 화면·두 번째 모니터용. 위 핵심 숫자 4개, 왼쪽 팀별 좌석 카드(왼쪽 띠 색 = 위험도: 조치 대기·화남·10분 노출 초과는 빨강, 주의는 노랑), 오른쪽 조치 대기열(확인·완료).
+- 상태 색은 `api.ts`의 `STATUS` 하나로 쓰고, 색만으로 알리지 않게 항상 글자(평온·주의·화남, ⚠)를 같이 붙인다.
+- 하루·주간 추이는 Grafana(분석 화면) 담당. 상황판에는 차트를 넣지 않는다.
+
+**기존 DB를 쓰던 사람:** 화면에 필요한 칼럼이 뷰에 추가됐다. 한 번 실행:
+`docker exec -i cushion-postgres psql -U cushion -d cushion -v ON_ERROR_STOP=1 < data-platform/db/migrations/001_live_views.sql`
+
 ## 디자인 작업 (Kafka·Flink 없이)
 
 필요한 것: Docker Desktop(WSL 연동 켜기), Python 3.11+, Node 20+.
@@ -40,7 +52,7 @@ npm run dev
 | Grafana 패널 | 화면에서 고친 뒤 **Share → Export → JSON**으로 `grafana/dashboards/cushion-ops.json` 덮어쓰기 (안 하면 저장소에 안 남음) |
 
 - Kafka 없이 띄우면 화면은 다 보이고, 상담원 버튼(신고·설정)만 503이 난다.
-- **가짜 알림으로 팝업·토스트 보기** (`DASHBOARD_DEV=1`일 때만): `curl -X POST "localhost:8000/api/dev/alert?agent_id=agent-001&rule=threat"` (rule: `exposure_10m`, `exposure_daily`, `report`, `termination`, `threat`)
+- **가짜 알림으로 알림 띠·토스트 보기** (`DASHBOARD_DEV=1`일 때만): `curl -X POST "localhost:8000/api/dev/alert?agent_id=agent-001&rule=threat"` (rule: `exposure_10m`, `exposure_daily`, `report`, `termination`, `threat`)
 - Grafana 편집 로그인: `admin` / `cushion_dev` (보기는 로그인 없이).
 
 ## 전체 실행 (알림까지 실시간)
@@ -96,7 +108,7 @@ KAFKA_BOOTSTRAP=localhost:9092 python3 ../engine/sim/call_simulator.py --agents 
 
 **작업 순서**
 1. 위 "디자인 작업" 절대로 DB·Grafana·백엔드(`DASHBOARD_DEV=1`)·`npm run dev`를 띄운다.
-2. 고친다. 알림 팝업·토스트는 `curl -X POST "localhost:8000/api/dev/alert?agent_id=agent-001&rule=threat"`로 확인.
+2. 고친다. 알림 띠·토스트는 `curl -X POST "localhost:8000/api/dev/alert?agent_id=agent-001&rule=threat"`로 확인.
 3. 끝나면 반드시 `cd dashboard/web && npm run build`가 에러 없이 끝나는지 확인(타입 검사 포함).
 4. 브랜치를 새로 만들어(`design/...`) PR로 올린다. main에 바로 push하지 않는다.
 
