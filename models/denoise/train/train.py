@@ -28,6 +28,10 @@ run3(12/14, 상황 라이브러리 scenes.py + 리밸런싱):
                     비율 = 절반은 고르게 + 절반은 약한 순(softmax), 한 종류가 고르게의 3배를 넘지 않게
   --init <ckpt>     모델 가중치만 가져와 시작(예: run2 4,000걸음)
   best는 상황 시험의 (평균 + 아래 10% 칸 평균) / 2로 고름(약한 칸을 버리지 않게). 종류·경로별 값은 runs/<name>/scenes_val.jsonl
+
+run4(12/14 밤, 큰 모델 + 실제 녹음):
+  --ext D:/cushion_denoise/data_ext   상황 라이브러리의 생활 잡음·음악 절반을 MUSAN·RIRS_NOISES 실제 녹음으로, 잔향 절반을 실제·모의 방 울림으로
+                                      (prepare_ext.py로 만듦. 학습 묶음에만 쓰고 검증·시험은 ext 없이 만들어 run3과 비교됨)
 """
 import argparse
 import json
@@ -238,12 +242,15 @@ def main():
     ap.add_argument("--scenes", type=float, default=0.0, help="상황 라이브러리로 섞는 걸음 비율(run3: 0.7)")
     ap.add_argument("--rebalance", action="store_true", help="상황 시험에서 약한 종류·경로를 더 자주 뽑기")
     ap.add_argument("--init", help="모델 가중치만 가져올 체크포인트")
+    ap.add_argument("--ext", help="실제 녹음 잡음·방 울림 폴더(prepare_ext.py 출력)")
     a = ap.parse_args()
     out = os.path.join(DN, "runs", a.name)
     os.makedirs(out, exist_ok=True)
     dev = "cuda"
     torch.manual_seed(a.seed)
     train, val = Bank("train", data=a.data, mmap=a.mmap), Bank("val", min_snr=0, data=a.data)
+    if a.ext:
+        train.ext = SC.ExtBank(a.ext, "train")
     aug = None if (a.babble == 0.10 and a.rumble == 0 and a.phone == 0) else dict(babble=a.babble, rumble=a.rumble, phone=a.phone)
     cfg = dict(ch=[int(c) for c in a.ch.split(",")], hidden=a.hidden)
     print(f"모델 {cfg}, 섞기 {aug}, 말소리 깎기 가중 {a.asym}, bf16 {a.amp}", flush=True)

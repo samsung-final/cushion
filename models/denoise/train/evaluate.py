@@ -17,6 +17,7 @@ import sys
 import time
 
 DN = os.environ.get("DN_DATA", "D:/cushion_denoise")
+KWS_RATE = int(os.environ.get("KWS_RATE", 5))
 HERE = os.path.dirname(os.path.abspath(__file__))
 PACK = os.environ.get("CUSHION_PACK", os.path.dirname(os.path.dirname(HERE)))   # 시연 팩 폴더(filter/·voice/·demo/). 저장소에서는 CUSHION_PACK=<팩>
 sys.path.insert(0, os.path.dirname(HERE))
@@ -94,7 +95,7 @@ def synthetic(dn, mos, out, n=50):
 def kws_part(dn, out):
     sys.path.insert(0, os.path.join(PACK, "filter"))
     from kws_stream import KwsFilter
-    kws = KwsFilter(rate=5)
+    kws = KwsFilter(rate=KWS_RATE)                                   # v4 필터는 팀 확정 10(KWS_RATE=10)
     bank = Bank("test", min_snr=0)
     demo = os.path.join(PACK, "demo")
     files = sorted(f for f in os.listdir(demo) if f.endswith(".wav"))
@@ -173,7 +174,7 @@ def main():
     print(f"  깨끗한 음성만 넣었을 때 출력 SI-SDR: 중앙값 {np.median(clean_pass):.1f}dB, 하위 10% {np.percentile(clean_pass, 10):.1f}dB")
     print(f"[C] 속도 push 조각당: GPU {rep['speed_ms']['cuda']:.1f}ms, CPU {rep['speed_ms']['cpu']:.1f}ms")
     if "kws" in rep:
-        print("\n[B] 욕설 필터(rate=5): 기준 조각 가림 / 오가림 조각  (잡음 제거 없이 → 있게)")
+        print(f"\n[B] 욕설 필터(rate={os.environ.get('KWS_RATE', 5)}): 기준 조각 가림 / 오가림 조각  (잡음 제거 없이 → 있게)")
         for cond, snr in (("원음", None), ("잡음", 10), ("잡음", 5), ("잡음", 0)):
             rs = [r for r in rep["kws"] if r["cond"] == cond and r["snr"] == snr]
             t = lambda k, f: sum(r[k][f] for r in rs)  # noqa: E731

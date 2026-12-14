@@ -194,13 +194,8 @@ def per_noise(tl, B=8):
 def split_fit(tl, n=50):
     """학습·검증·시험 화자에서 같은 방법(SNR 6단계 × n)으로 SI-SDR 개선. 학습 데이터는 메모리에 다 올리지 않고 디스크에서 읽음."""
     res = {}
-    load = np.load
     for split in ("train", "val", "test"):
-        np.load = lambda f, *a, **k: load(f, *a, mmap_mode="r", **k)
-        try:
-            bank = T.Bank(split, min_snr=35 if split != "test" else 0)
-        finally:
-            np.load = load
+        bank = T.Bank(split, min_snr=35 if split != "test" else 0, mmap=True)
         rng, g = np.random.default_rng(5), torch.Generator(DEV).manual_seed(5)
         imp = []
         for snr in SNRS:
@@ -294,7 +289,7 @@ def report(rep):
     for r in rep["demo"]:
         print(f"  {r['file'][:22]:22s} {r['hf']:.4f} | {r['si']:6.1f} | {r['removed_db']:5.1f} | {r['per']:.3f} | {r['mos_x'][2]:.2f} → {r['mos_y'][2]:.2f}")
     if "kws" in rep:
-        print("\n[5] 욕설 필터(rate=5): 기준 조각 가림 / 오가림 조각  (잡음 제거 없이 → 있게)")
+        print(f"\n[5] 욕설 필터(rate={os.environ.get('KWS_RATE', 5)}): 기준 조각 가림 / 오가림 조각  (잡음 제거 없이 → 있게)")
         for cond, snr in (("원음", None), ("잡음", 10), ("잡음", 5), ("잡음", 0)):
             rs = [r for r in rep["kws"] if r["cond"] == cond and r["snr"] == snr]
             t = lambda k, f: sum(r[k][f] for r in rs)  # noqa: E731

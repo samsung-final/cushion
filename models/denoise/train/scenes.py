@@ -18,9 +18,15 @@
 정답(깨끗한 소리): 말소리가 같은 경로를 지나간 것. 단 잔향은 직접음+50ms까지만(긴 울림은 지우게), 코덱 손상·찢어짐은 빼고
   (거칠어진 것은 되돌리게), 패킷 손실로 빠진 조각은 정답에서도 0(없는 말을 지어내지 않게), 자동 음량은 정답에도 같이.
 할 수 없는 것: 옆 사람 말소리가 고객보다 크면 누가 고객인지 모른다 → 이 종류는 SNR 3dB 이상만.
+실제 녹음(run4, bank.ext = ExtBank, prepare_ext.py·prepare_fsd50k.py): 종류마다 실제 녹음이 있으면 그 종류의 절반을 실제 녹음으로
+  (생활: MUSAN 잡음·점 잡음·방 전체 잡음·FSD50K 생활 / 음악·TV: MUSAN 음악·FSD50K 음악 / 웅성거림: FSD50K 군중 /
+   기계·공장·경보·바람·교통·충격음: FSD50K 같은 종류), 잔향의 절반을 실제·모의 방 울림(RIRS_NOISES)으로 바꾼다.
+  검증·시험 세트는 ext 없이 만들어 run끼리 비교됨.
 """
 import math
+import os
 
+import numpy as np
 import torch
 import torch.nn.functional as F
 
@@ -112,6 +118,53 @@ def speed(x, rate, L):
     i0 = pos.floor().long()
     w = pos - i0
     return torch.gather(x, 1, i0) * (1 - w) + torch.gather(x, 1, i0 + 1) * w
+
+
+class ExtBank:
+    """prepare_ext.py가 만든 실제 잡음(int16)·방 울림(float16 [N, 16000], 직접음이 32번째 샘플 근처)."""
+
+    KINDS_FOR = {0: [0, 2, 3, 10], 1: [11], 3: [13], 4: [14], 5: [15], 6: [1, 16], 7: [17]}   # 상황 종류 → 실제 녹음 종류
+
+    def __init__(self, folder, split):
+        # 잡음은 메모리에 올리지 않고 디스크에서 바로 읽음(mmap). 폴더는 SSD에 둘 것(HDD면 느림). 메모리 부족으로 학습이 멈춘 일(12/14) 대비
+        self.nzs, idxs = [], []
+        for pre in ("noise_ext", "noise_fsd"):                                  # MUSAN·RIRS_NOISES, FSD50K(있으면)
+            f = os.path.join(folder, f"{pre}_{split}.npy")
+            if os.path.exists(f):
+                ix = np.load(os.path.join(folder, f"{pre}_{split}_idx.npy")).astype(np.int64).reshape(-1, 3)
+                idxs.append(np.concatenate([ix, np.full((len(ix), 1), len(self.nzs))], 1))   # 4번째 열: 어느 파일인지
+                self.nzs.append(np.load(f, mmap_mode="r"))
+        self.idx = np.concatenate(idxs)
+        self.by_kind = {k: np.where(self.idx[:, 2] == k)[0] for k in np.unique(self.idx[:, 2]).tolist()}
+        self.rir = torch.from_numpy(np.load(os.path.join(folder, f"rir_{split}.npy")))          # float16 그대로(메모리 절반)
+        print(f"실제 녹음({split}): 잡음 {len(self.idx)}개 {self.idx[:, 1].sum() / SR / 3600:.1f}시간 "
+              f"(종류별 개수 { {k: len(v) for k, v in self.by_kind.items()} }), 방 울림 {len(self.rir)}개", flush=True)
+
+    def kinds_for(self, cat):
+        return [k for k in self.KINDS_FOR.get(cat, []) if len(self.by_kind.get(k, []))]
+
+    def noise(self, rng, B, L, kinds):
+        kinds = [k for k in kinds if len(self.by_kind.get(k, []))]
+        out = np.zeros((B, L), np.float32)
+        for b in range(B):
+            f = rng.choice(self.by_kind[kinds[rng.integers(len(kinds))]])
+            st, n, _, src = self.idx[f]
+            nz = self.nzs[src]
+            if n < L:
+                seg = np.tile(np.asarray(nz[st:st + n]), L // n + 1)
+                o = rng.integers(0, len(seg) - L + 1)
+                out[b] = seg[o:o + L]
+            else:
+                o = rng.integers(0, n - L + 1)
+                out[b] = nz[st + o:st + o + L]                                  # 필요한 부분만 디스크에서 읽음
+        return out / 32768
+
+    def rirs(self, rng, B, K, dev):
+        """→ (전체, 직접음+50ms) [B, K]"""
+        h = self.rir[rng.integers(0, len(self.rir), B), :K].to(dev).float()
+        early = h.clone()
+        early[:, 32 + int(0.05 * SR):] = 0
+        return h, early
 
 
 # ---------------------------------------------------------------- 잡음 만들기(모두 [B, L], 크기는 나중에 맞춤)
@@ -354,11 +407,18 @@ def make_scene_batch(bank, rng, g, B, L, dev, colored, hum, weights=None, cat=No
     gens = [lambda: n_real(bank, rng, r, B, L), lambda: n_babble(bank, rng, r, B, L), lambda: n_talker(bank, rng, r, B, L),
             lambda: n_machine(r, B, L), lambda: n_alarm(r, B, L), lambda: n_wind_traffic(r, B, L), lambda: n_music(r, B, L),
             lambda: n_impact(r, B, L), lambda: n_color_hum(r, B, L, colored, hum, g)]
+    ext = getattr(bank, "ext", None)
     n = torch.zeros(B, L, device=dev)
     for k, gen in enumerate(gens):
         sel = ci == k
         if sel.any():
-            n = n + torch.where(sel[:, None], unit(gen()), 0)
+            x = unit(gen())
+            if ext is not None and ext.kinds_for(k):                         # 실제 녹음이 있는 종류는 절반을 실제 녹음으로
+                e = torch.from_numpy(ext.noise(rng, B, L, ext.kinds_for(k))).to(dev)
+                if k == 6:
+                    e = torch.where((r.u() < 0.5)[:, None], peq(e, r, 3, 8.0, 6.0), e)
+                x = torch.where((r.u() < 0.5)[:, None], unit(e + 1e-6 * r.n(B, L)), x)
+            n = n + torch.where(sel[:, None], x, 0)
     extra = r.u() < 0.2                                                             # 20%는 다른 종류 하나를 작게 더(현실은 섞여 있음)
     n = n + torch.where(extra[:, None], unit(n_real(bank, rng, r, B, L)) * 10 ** (-r.rng(3, 12)[:, None] / 20), 0)
 
@@ -379,6 +439,10 @@ def make_scene_batch(bank, rng, g, B, L, dev, colored, hum, weights=None, cat=No
     rv = hi == 2
     if rv.any():
         h, early = rir(r, B, r.rng(0.2, 1.2))
+        if ext is not None:                                                  # 절반은 실제·모의 방 울림
+            hr, er = ext.rirs(rng, B, h.shape[1], dev)
+            use = (r.u() < 0.5)[:, None]
+            h, early = torch.where(use, hr, h), torch.where(use, er, early)
         h2, _ = rir(r, B, r.rng(0.3, 1.2))
         s_rev, s_early, n_rev = fftconv(s, h), fftconv(s, early), fftconv(n, h2)
         s = torch.where(rv[:, None], s_rev, s)
