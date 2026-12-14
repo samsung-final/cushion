@@ -63,6 +63,16 @@ export default function AgentPage() {
     }
   };
 
+  // 버튼 공통: 보내고 결과를 알림으로. 실패(Kafka 꺼짐 503, 통화 끝남 409 등)도 화면에 보여 준다
+  const send = async (fn: () => Promise<unknown>, ok: { title: string; message: string; color?: string }) => {
+    try {
+      await fn();
+      notifications.show(ok);
+    } catch (e) {
+      notifications.show({ color: "red", title: "보내지 못했습니다", message: String(e) });
+    }
+  };
+
   const inCall = me?.state === "in_call" && !!me.call_id;
   const anger = me?.anger_now ?? null;
   const angerColor = anger === null ? "gray" : anger >= 0.7 ? "red" : anger >= 0.4 ? "orange" : "teal";
@@ -128,22 +138,12 @@ export default function AgentPage() {
           <Stack>
             <Select label="사유" value={reason} onChange={(v) => v && setReason(v)}
               data={[{ value: "abuse", label: "폭언·욕설" }, { value: "threat", label: "협박" }, { value: "sexual", label: "성희롱" }, { value: "other", label: "기타" }]} />
-            <Button color="red" disabled={!inCall} onClick={async () => {
-              try {
-                await api.report(agentId, { call_id: me!.call_id!, reason });
-                notifications.show({ color: "red", title: "신고했습니다", message: "관리자에게 바로 전달되고 휴식 권고가 만들어집니다." });
-              } catch (e) {
-                notifications.show({ color: "red", title: "신고를 보내지 못했습니다", message: String(e) });
-              }
-            }}>지금 통화 신고</Button>
-            <Button variant="light" disabled={!inCall} onClick={async () => {
-              await api.feedback(agentId, { call_id: me!.call_id!, target: "conversion" });
-              notifications.show({ title: "고마워요", message: "잘못 바뀐 구간으로 기록했습니다(모델 개선에 씀)." });
-            }}>변환이 잘못됐어요</Button>
-            <Button variant="light" disabled={!inCall} onClick={async () => {
-              await api.feedback(agentId, { call_id: me!.call_id!, target: "mute" });
-              notifications.show({ title: "고마워요", message: "잘못 묵음된 구간으로 기록했습니다." });
-            }}>묵음이 잘못됐어요</Button>
+            <Button color="red" disabled={!inCall} onClick={() => send(() => api.report(agentId, { call_id: me!.call_id!, reason }),
+              { color: "red", title: "신고했습니다", message: "관리자에게 바로 전달되고 휴식 권고가 만들어집니다." })}>지금 통화 신고</Button>
+            <Button variant="light" disabled={!inCall} onClick={() => send(() => api.feedback(agentId, { call_id: me!.call_id!, target: "conversion" }),
+              { title: "고마워요", message: "잘못 바뀐 구간으로 기록했습니다(모델 개선에 씀)." })}>변환이 잘못됐어요</Button>
+            <Button variant="light" disabled={!inCall} onClick={() => send(() => api.feedback(agentId, { call_id: me!.call_id!, target: "mute" }),
+              { title: "고마워요", message: "잘못 묵음된 구간으로 기록했습니다." })}>묵음이 잘못됐어요</Button>
             {!inCall && <Text size="xs" c="dimmed">통화 중일 때만 누를 수 있습니다.</Text>}
           </Stack>
         </Card>

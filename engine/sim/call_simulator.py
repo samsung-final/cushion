@@ -21,6 +21,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from events import CallEvents, Emitter  # noqa: E402
 
 CHUNK = 0.24
+RUN = "".join("0123456789abcdefghijklmnopqrstuvwxyz"[int(time.time()) // 36 ** i % 36] for i in range(3, -1, -1))   # 실행 표시 4글자
 J_EVERY, J_BASE_N, J_HOLD, EARLY, BASE = 2, 6, 8, 0.7, 0.4
 
 
@@ -37,12 +38,12 @@ class Agent:
     def start_call(self, now, sim_t):
         r = self.r
         self.n += 1
-        cid = f"call-sim-{self.aid[-3:]}{self.n:05d}"
+        cid = f"call-sim-{RUN}-{self.aid[-3:]}{self.n:05d}"   # 실행마다 다른 RUN: 다시 돌려도 이전 통화 ID와 겹치지 않음
         prof = "angry" if self.hot else r.choices(["calm", "gradual", "angry"], [0.6, 0.25, 0.15])[0]
         if r.random() < 0.05:                                    # 가끔 상담원이 변환을 끔
             self.enabled = not self.enabled
             self.control(now)
-        ev = CallEvents(self.em, self.aid, cid, run_mode="replay", recording_ref=f"sim-rec-{cid[9:]}")
+        ev = CallEvents(self.em, self.aid, cid, run_mode="replay", recording_ref=f"sim-rec-{cid[len('call-sim-'):]}")
         ev.start(now)
         dur = r.uniform(60, 180) if not self.hot else r.uniform(90, 150)
         self.call = dict(ev=ev, prof=prof, end=sim_t + dur, dur=dur, t0=sim_t, k=0, p=None, rule="wait", bn=0, hold=0, angry_any=False)

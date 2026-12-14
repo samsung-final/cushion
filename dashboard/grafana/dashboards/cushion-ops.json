@@ -2,7 +2,7 @@
  "uid": "cushion-ops",
  "title": "쿠션 운영·분석",
  "timezone": "Asia/Seoul",
- "refresh": "5s",
+ "refresh": "10s",
  "schemaVersion": 39,
  "time": {
   "from": "now-7d",
@@ -176,7 +176,7 @@
   },
   {
    "id": 5,
-   "title": "상담원별 폭언 노출(1분, 초)",
+   "title": "상담원별 폭언 노출(구간 합계, 초)",
    "type": "timeseries",
    "datasource": {
     "type": "grafana-postgresql-datasource",
@@ -198,7 +198,7 @@
      "rawQuery": true,
      "editorMode": "code",
      "format": "time_series",
-     "rawSql": "SELECT window_start AS time, display_name AS metric, abuse_ms/1000.0 AS value FROM mart_admin_minutes WHERE $__timeFilter(window_start) ORDER BY 1"
+     "rawSql": "SELECT $__timeGroupAlias(window_start, $__interval), display_name AS metric, sum(abuse_ms)/1000.0 AS value FROM mart_admin_minutes WHERE $__timeFilter(window_start) GROUP BY 1, 2 ORDER BY 1"
     }
    ],
    "fieldConfig": {
@@ -212,7 +212,8 @@
       "fillOpacity": 70
      }
     }
-   }
+   },
+   "interval": "1m"
   },
   {
    "id": 6,
