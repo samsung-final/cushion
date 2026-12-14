@@ -96,7 +96,7 @@ if ALL:
     print(f"통합 시연: 감정 판별기 + 욕설 필터(문턱 rate={os.environ.get('KWS_RATE', 1)}) 켜짐", flush=True)
 EMIT = None
 if ALL and os.environ.get("KAFKA_BOOTSTRAP"):
-    sys.path[:0] = [HERE, os.path.join(HERE, "..", "..", "..", "engine")]   # 묶음에서는 옆 events.py, 저장소에서는 engine/events.py
+    sys.path[:0] = [HERE, os.path.join(HERE, "..")]   # 묶음에서는 옆 events.py, 저장소에서는 engine/events.py
     from datetime import datetime, timezone
     import events
     EMIT, AGENT_ID = events.Emitter(), os.environ.get("AGENT_ID", "agent-001")
