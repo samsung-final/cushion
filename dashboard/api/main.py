@@ -230,6 +230,17 @@ async def protection(status: Optional[Literal["open", "acknowledged", "done"]] =
     return await fetch("SELECT * FROM mart_admin_protection ORDER BY (status = 'open') DESC, created_at DESC LIMIT %s", (limit,))
 
 
+@app.get("/api/admin/minutes")
+async def minutes(minutes: int = 60):
+    """상담원별 1분 폭언 노출(최근 n분). 상황판의 분 단위 노출 표에 쓴다. 상담원·분마다 한 행(abuse_ms 0~60000)."""
+    minutes = max(10, min(minutes, 180))
+    return await fetch(
+        "SELECT agent_id, window_start, abuse_ms FROM mart_admin_minutes "
+        "WHERE window_start >= date_trunc('minute', now()) - make_interval(mins => %s) ORDER BY window_start",
+        (minutes,),
+    )
+
+
 @app.post("/api/admin/protection/{action_id}/{new_status}")
 async def set_status(action_id: str, new_status: Literal["acknowledged", "done"]):
     """관리자가 알림을 확인·처리함. 이 화면에서 DB에 쓰는 유일한 곳(운영 이벤트가 아니라 관리자 업무 기록).
