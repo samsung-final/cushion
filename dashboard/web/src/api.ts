@@ -85,6 +85,7 @@ export const api = {
   feedback: (id: string, b: { call_id: string; target: string; segment_seq?: number }) => call(`/api/agents/${id}/feedback`, b),
   live: () => call<LiveRow[]>("/api/admin/live"),
   protection: () => call<ProtectionRow[]>("/api/admin/protection?limit=50"),
+  pipeline: () => call<{ flink: string; dead_letters: number; oldest_dead_letter: string | null }>("/api/admin/pipeline"),
   minutes: (n = 60) => call<MinuteRow[]>(`/api/admin/minutes?minutes=${n}`),
   setStatus: (actionId: string, status: "acknowledged" | "done") => call(`/api/admin/protection/${actionId}/${status}`, {}),
 };

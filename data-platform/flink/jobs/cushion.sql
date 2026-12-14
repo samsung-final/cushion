@@ -14,10 +14,15 @@ SET 'table.exec.state.ttl' = '2 d';
 SET 'table.exec.mini-batch.enabled' = 'true';
 SET 'table.exec.mini-batch.allow-latency' = '500 ms';
 SET 'table.exec.mini-batch.size' = '1000';
--- 잘못된 행 하나로 무한 재시작하지 않게: 3번 재시작 후 실패로 멈춰 화면(localhost:8081)에 원인이 남는다
-SET 'restart-strategy.type' = 'fixed-delay';
-SET 'restart-strategy.fixed-delay.attempts' = '3';
-SET 'restart-strategy.fixed-delay.delay' = '10 s';
+-- 재시작: 횟수 제한 없이, 간격을 1초 → 2초 → … 최대 1분까지 늘린다. DB·Kafka가 잠깐 끊겨도 FAILED로 멈추지 않고 돌아오면 이어서 돈다.
+-- 잘못된 행은 DB 쪽에서 dead_letters로 빠지므로(db/sql/05_dead_letters.sql) 같은 행 때문에 끝없이 재시작하는 일은 드물다.
+-- 그래도 계속 재시작 중이면 상황판 "데이터 처리: 멈춤"(RESTARTING)으로 보이고, 원인은 localhost:8081 Exceptions 탭에 남는다.
+SET 'restart-strategy.type' = 'exponential-delay';
+SET 'restart-strategy.exponential-delay.initial-backoff' = '1 s';
+SET 'restart-strategy.exponential-delay.max-backoff' = '1 min';
+SET 'restart-strategy.exponential-delay.backoff-multiplier' = '2.0';
+SET 'restart-strategy.exponential-delay.reset-backoff-threshold' = '10 min';
+SET 'restart-strategy.exponential-delay.jitter-factor' = '0.1';
 
 -- ================= Kafka 원본 =================
 CREATE TABLE src_lifecycle (
