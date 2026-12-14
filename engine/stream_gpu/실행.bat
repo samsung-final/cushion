@@ -3,6 +3,8 @@ chcp 65001 >nul
 cd /d "%~dp0"
 rem 크롬 대신 다른 브라우저(예: Aside)로 열려면 아래 줄 맨 앞 rem을 지우고 실행 파일 경로를 적으세요
 rem set BROWSER=C:\경로\Aside.exe
+rem 잡음 제거를 켜려면(듣는 사람 쪽 소리만, 16ms 더 늦음) 아래 줄 맨 앞 rem을 지우세요
+rem set DENOISE=1
 if exist ".venv\Scripts\python.exe" goto run
 echo [1/2] 처음 실행: 파이썬 환경을 만들고 PyTorch GPU판을 설치합니다. 10분 정도 걸립니다.
 python -m venv .venv

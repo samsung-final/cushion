@@ -9,6 +9,9 @@ HUB=${KNNVC_HUB:-$HOME/.cache/torch/hub/bshall_knn-vc_master}
 rm -rf "$O"; mkdir -p "$O/models" "$O/voices" "$O/knnvc"
 cp "$HERE/server.py" "$HERE/실행.bat" "$HERE/읽어주세요.txt" "$O/"
 cp "$ROOT/engine/events.py" "$O/"   # 통합 시연에서 KAFKA_BOOTSTRAP을 주면 이벤트를 보낸다
+mkdir -p "$O/denoise"; cp "$ROOT/models/denoise/denoise_stream.py" "$O/denoise/"   # 잡음 제거(DENOISE=1일 때만 씀)
+DNW=${DN_WEIGHTS:-$ROOT/data/models/denoise/dn.pt}   # 가중치(5.6MB)는 git에 없음
+if [ -f "$DNW" ]; then cp "$DNW" "$O/denoise/dn.pt"; else echo "알림: 잡음 제거 가중치 $DNW 가 없어 묶음에서 DENOISE=1을 쓸 수 없음"; fi
 python3 - "$ROOT/models/evc/demo_stream.py" "$O/page.html" <<'PY'
 import ast, sys
 src = open(sys.argv[1], encoding="utf-8").read()

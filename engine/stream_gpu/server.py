@@ -10,6 +10,8 @@ evc/demo_stream.py와 같은 계산(그 파일에서 모델·화면만 떼어 �
   (분노면 자동으로 변환 켜기, 욕설 조각 묵음). KWS_RATE(욕설 문턱, 기본 1), JUDGE_EARLY·JUDGE_BASE(분노 기준, 기본 0.7·0.4), JUDGE_RMS(말로 볼 최소 음량, 기본 0.01)
 이벤트 보내기(통합 시연에서만): KAFKA_BOOTSTRAP(예: localhost:9092)이 있으면 조각마다 contracts/events.md 형식으로 Kafka에 보낸다.
   AGENT_ID(기본 agent-001)로 상담원을 정한다. 세션 하나 = 통화 하나(/start에서 시작, /end 또는 10분 무응답이면 종료).
+잡음 제거: DENOISE=1이면 옆 denoise/ 폴더(models/denoise)의 잡음 제거를 듣는 사람 쪽 소리(변환·그대로 내보내기)에만 쓴다
+  (기본 끔, 출력 16ms 더 늦음). 욕설 필터·감정 판별에는 계속 원래 소리를 넣는다. DN_ATTEN(잡음을 최대 몇 dB까지 줄일지, 기본 제한 없음)
 """
 import json
 import os
@@ -102,6 +104,17 @@ if ALL and os.environ.get("KAFKA_BOOTSTRAP"):
     EMIT, AGENT_ID = events.Emitter(), os.environ.get("AGENT_ID", "agent-001")
     print(f"이벤트 보내기 켜짐: {os.environ['KAFKA_BOOTSTRAP']} ({AGENT_ID})", flush=True)
 
+# ---- 잡음 제거(DENOISE=1): 듣는 사람 쪽 소리에만. 욕설 필터 앞에 두면 욕설을 크게 놓쳐서
+#      (demo 6개에 잡음 섞은 것 가림 117/168 → 57/168, models/denoise/README.md) 필터·판별기에는 원래 소리를 넣는다 ----
+DN = None
+if os.environ.get("DENOISE") == "1":
+    sys.path[:0] = [os.path.join(HERE, "denoise"), os.path.join(HERE, "..", "denoise")]   # 묶음: 옆 denoise/, 시연 팩: ../denoise/
+    import denoise_stream
+    _at = os.environ.get("DN_ATTEN")
+    DN = denoise_stream.Denoiser(device=DEVICE, atten_db=float(_at) if _at else None)
+    print("잡음 제거 켜짐(변환·내보내기 쪽만, 16ms 늦음" + (f", 최대 {_at}dB" if _at else "") + ")", flush=True)
+DN_LAG = denoise_stream.HOP if DN else 0                     # 잡음 제거 출력이 늦는 샘플 수(256 = 16ms)
+
 
 def phone(x):
     """판별기 학습(judge3_full.py)과 같은 전화 음질: 8kHz·300~3400Hz·창 최대값으로 음량 맞춤·μ-law → 16kHz"""
@@ -145,6 +158,7 @@ class Stream:
         if ALL:
             self.call, self.jraw, self.k = KWS.new_call(), np.zeros(0, np.float32), 0
             self.bsum, self.bn, self.hold, self.muted, self.info = torch.zeros(1024, device=DEVICE), 0, 0, False, {}
+        self.dn = DN.new_call() if DN else None                     # 통화마다 잡음 제거 상태(지난 샘플·GRU 상태)
         self.ev = None
         if EMIT is not None and emit:
             self.ev = events.CallEvents(EMIT, AGENT_ID, f"call-{time.strftime('%m%d%H%M%S')}-{uuid.uuid4().hex[:4]}")
@@ -188,6 +202,8 @@ class Stream:
             st = self.judge(chunk)
             if auto:
                 enabled = st["conv"]
+        if self.dn is not None:                                      # 여기부터(변환·그대로 내보내기)만 잡음 제거된 소리
+            chunk = self.dn.push(chunk)
         self.buf = np.concatenate([self.buf, chunk])[-WIN:]
         with torch.inference_mode():
             f = knn.get_features(torch.as_tensor(self.buf))[-CH // HOP:]
@@ -208,8 +224,9 @@ class Stream:
             mute = self.info["mute"]
             if mute:
                 y = np.concatenate([y[:len(RAMP)] * (RAMP if not self.muted else 0), np.zeros(len(y) - len(RAMP), np.float32)])
-            elif self.muted:
-                y[:len(RAMP)] *= RAMP[::-1]
+            elif self.muted:                                         # 잡음 제거로 늦어진 앞 16ms(DN_LAG)는 아직 욕설 조각의 끝이라 끔
+                y[:DN_LAG] = 0
+                y[DN_LAG:DN_LAG + len(RAMP)] *= RAMP[::-1]
             self.muted = mute
         return y
 
