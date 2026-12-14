@@ -13,6 +13,7 @@ import asyncio
 import json
 import os
 import re
+import urllib.request
 import uuid
 from collections import OrderedDict
 from contextlib import asynccontextmanager
@@ -28,6 +29,7 @@ from pydantic import BaseModel, Field
 
 DATABASE_URL = os.environ.get("DATABASE_URL", "postgresql://cushion:cushion_dev@localhost:5433/cushion")
 KAFKA = os.environ.get("KAFKA_BOOTSTRAP", "localhost:9092")
+FLINK = os.environ.get("FLINK_URL", "http://localhost:8081")   # 작업 상태 확인용(Flink REST)
 DEV = os.environ.get("DASHBOARD_DEV") == "1"     # 화면 디자인용: 가짜 알림 보내기(/api/dev/alert) 허용
 AGENT_RE = r"^agent-[0-9]{3,6}$"
 CALL_RE = r"^call-[0-9A-Za-z-]{1,19}$"
@@ -114,6 +116,20 @@ async def refresh_marts_loop():
         await asyncio.sleep(300)
 
 
+async def replay_loop():
+    """10초마다 dead_letters에서 부모 기록이 생긴 행을 다시 넣는다(#32).
+    Flink 싱크끼리는 쓰는 순서가 보장되지 않아, 통화 행보다 그 통화의 상태·알림 행이 먼저 오면 잠깐 빠졌다가 여기서 들어간다."""
+    while True:
+        try:
+            async with state["pool"].connection() as conn:
+                n = (await (await conn.execute("SELECT replay_dead_letters() AS n")).fetchone())["n"]
+            if n:
+                print(f"dead_letters에서 {n}건 다시 넣음", flush=True)
+        except Exception as e:
+            print("replay_dead_letters 실패:", e, flush=True)
+        await asyncio.sleep(10)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     state["pool"] = AsyncConnectionPool(DATABASE_URL, min_size=1, max_size=5, kwargs={"row_factory": dict_row}, open=False)
@@ -124,7 +140,7 @@ async def lifespan(app: FastAPI):
     except Exception as e:                # DB만 띄운 디자인 작업: 화면은 열리고 버튼만 503
         print(f"Kafka 없이 시작({KAFKA}): 상담원 버튼·설정 보내기는 꺼짐 - {e}", flush=True)
         state["producer"] = None
-    tasks = [asyncio.create_task(relay_alerts()), asyncio.create_task(refresh_marts_loop())]
+    tasks = [asyncio.create_task(relay_alerts()), asyncio.create_task(refresh_marts_loop()), asyncio.create_task(replay_loop())]
     yield
     for t in tasks:
         t.cancel()
@@ -284,6 +300,23 @@ async def dev_alert(agent_id: str = "agent-001", rule: Literal["exposure_10m", "
              "rule": rule, "kind": kind, "evidence_ms": 72000 if rule.startswith("exposure") else None, "retention_hold": rule == "threat"}
     await hub.send_all(alert)
     return alert
+
+
+def flink_state() -> str:
+    """가장 최근에 시작한 Flink 작업의 상태(RUNNING, RESTARTING, FAILED 등). 작업이 없으면 NONE, 연결이 안 되면 UNREACHABLE."""
+    try:
+        with urllib.request.urlopen(f"{FLINK}/jobs/overview", timeout=2) as r:
+            jobs = json.load(r).get("jobs", [])
+    except Exception:
+        return "UNREACHABLE"
+    return max(jobs, key=lambda j: j["start-time"])["state"] if jobs else "NONE"
+
+
+@app.get("/api/admin/pipeline")
+async def pipeline():
+    """데이터 처리(Flink) 상태와 아직 못 넣은 행 수. 상황판 맨 위에 띄워, 처리가 멈추면 바로 보이게 한다(#32)."""
+    rows = await fetch("SELECT count(*) AS n, min(created_at) AS oldest FROM dead_letters WHERE replayed_at IS NULL")
+    return {"flink": await asyncio.to_thread(flink_state), "dead_letters": rows[0]["n"], "oldest_dead_letter": rows[0]["oldest"]}
 
 
 @app.get("/api/health")
