@@ -6,7 +6,7 @@ BEGIN;
 -- 관리자 실시간 운영 (수 초)
 -- Flink는 통화 중 조각만 보고 상태를 쓰므로, 통화가 끝났으면(calls.ended_at) 여기서 대기로 바꿔 보여 준다
 CREATE VIEW mart_admin_live AS
-SELECT s.agent_id, a.display_name, t.name AS team,
+SELECT a.agent_id, a.display_name, t.name AS team,
        CASE WHEN s.agent_id IS NULL OR c.ended_at IS NOT NULL THEN 'idle'::agent_state ELSE s.state END AS state,
        CASE WHEN c.ended_at IS NULL THEN s.call_id END AS call_id,
        CASE WHEN c.ended_at IS NULL THEN c.started_at END AS call_started_at,
@@ -14,12 +14,15 @@ SELECT s.agent_id, a.display_name, t.name AS team,
        coalesce(s.baseline_ready, false) AS baseline_ready, coalesce(s.conversion_on AND c.ended_at IS NULL, false) AS conversion_on,
        coalesce(s.abuse_ms_10m, 0) AS abuse_ms_10m,
        st.conversion_enabled, st.strength, st.voice_id,
-       s.updated_at
-FROM agents a                                         -- 아직 통화가 없는 상담원도 대기로 보이게
+       s.updated_at,
+       (SELECT count(*) FROM calls x WHERE x.agent_id = a.agent_id AND x.started_at >= (date_trunc('day', now() AT TIME ZONE 'Asia/Seoul') AT TIME ZONE 'Asia/Seoul'))::int AS calls_today,
+       (SELECT coalesce(sum(abuse_ms), 0) FROM agent_exposure_1m x WHERE x.agent_id = a.agent_id AND x.window_start >= (date_trunc('day', now() AT TIME ZONE 'Asia/Seoul') AT TIME ZONE 'Asia/Seoul'))::bigint AS abuse_ms_today,
+       (SELECT count(*) FROM protection_actions p WHERE p.agent_id = a.agent_id AND p.status = 'open')::int AS open_actions
+FROM agents a                                         -- 아직 통화가 없는 상담원도 대기로 보이게(ID·설정은 agents 기준)
 JOIN teams t USING (team_id)
 LEFT JOIN agent_status_live s USING (agent_id)
 LEFT JOIN calls c ON c.call_id = s.call_id
-LEFT JOIN agent_settings st ON st.agent_id = s.agent_id
+LEFT JOIN agent_settings st ON st.agent_id = a.agent_id
 WHERE a.active;
 
 -- 관리자 보호 조치·협박 기록 (open 먼저)
@@ -94,7 +97,9 @@ SELECT a.agent_id, a.display_name,
            AND r.event_time >= (date_trunc('day', now() AT TIME ZONE 'Asia/Seoul') AT TIME ZONE 'Asia/Seoul'))::int AS reports_today,
        (SELECT count(*) FROM protection_actions p
          WHERE p.agent_id = a.agent_id AND p.status = 'open' AND p.kind IN ('rest', 'task_switch'))::int AS open_rest_actions,
-       s.updated_at
+       s.updated_at,
+       CASE WHEN c.ended_at IS NULL THEN c.started_at END AS call_started_at,
+       (SELECT count(*) FROM calls x WHERE x.agent_id = a.agent_id AND x.started_at >= (date_trunc('day', now() AT TIME ZONE 'Asia/Seoul') AT TIME ZONE 'Asia/Seoul'))::int AS calls_today
 FROM agents a
 LEFT JOIN agent_status_live s USING (agent_id)
 LEFT JOIN calls c ON c.call_id = s.call_id
