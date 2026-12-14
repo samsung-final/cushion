@@ -1,0 +1,82 @@
+/* 쿠션 화면 공통 모양. 업무용 상담 프로그램처럼: 얇은 테두리, 작은 모서리, 촘촘한 줄, 숫자는 자릿수 맞춤 */
+:root {
+  --c-bar: #1f2d3d;        /* 위 막대 */
+  --c-bg: #eef1f4;         /* 바탕 */
+  --c-panel: #ffffff;
+  --c-line: #d3d9df;
+  --c-line-soft: #e6eaee;
+  --c-head: #f5f7f9;       /* 구역 머리 줄 */
+  --c-ink: #1d2733;
+  --c-ink-2: #5b6876;
+  --c-action: #2563c9;
+  --c-convert: #6b4fd8;    /* 변환은 쿠션 고유 표시라 이 색만 씀 */
+  --c-good: #0aac23;
+  --c-warning: #fbb315;
+  --c-serious: #f18a59;
+  --c-critical: #dc3c3d;
+  --c-idle: #8a96a3;
+}
+
+html, body { background: var(--c-bg); color: var(--c-ink); }
+body { font-feature-settings: "tnum"; }
+.num { font-variant-numeric: tabular-nums; }
+
+/* 패널과 구역 */
+.panel { background: var(--c-panel); border: 1px solid var(--c-line); border-radius: 4px; }
+.panel-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 7px 12px; background: var(--c-head); border-bottom: 1px solid var(--c-line);
+  font-size: 13px; font-weight: 700;
+}
+.panel-head small { font-weight: 400; color: var(--c-ink-2); font-size: 12px; }
+
+/* 이름-값 줄 */
+.rows { display: grid; grid-template-columns: 76px 1fr; }
+.rows > dt, .rows > dd { margin: 0; padding: 7px 12px; border-bottom: 1px solid var(--c-line-soft); font-size: 13px; }
+.rows > dt { color: var(--c-ink-2); padding-right: 0; }
+.rows > dd { min-width: 0; }
+
+/* 상태 점(색만으로 알리지 않게 항상 글자와 같이 씀) */
+.dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; flex: none; }
+
+/* 좌석 배치도 */
+.seat {
+  position: relative; min-width: 0; padding: 6px 8px 7px; border: 1px solid var(--c-line); border-radius: 3px;
+  background: #fff; font-size: 12px; line-height: 1.35;
+}
+.seat[data-state="in_call"] { background: #eaf6ec; border-color: #b9dcbf; }
+.seat[data-state="resting"] { background: #eef0fb; border-color: #c6cdee; }
+.seat[data-risk="critical"] { outline: 2px solid var(--c-critical); outline-offset: -1px; }
+.seat[data-risk="warning"] { outline: 2px solid var(--c-warning); outline-offset: -1px; }
+.seat-name { font-size: 13px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.seat-time { font-size: 13px; font-weight: 600; }
+
+/* 조치 대기열 표 */
+.qtable { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.qtable th { position: sticky; top: 0; background: var(--c-head); color: var(--c-ink-2); font-weight: 600; text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--c-line); white-space: nowrap; }
+.qtable td { padding: 6px 8px; border-bottom: 1px solid var(--c-line-soft); vertical-align: top; }
+.qtable tr[data-rule="threat"] td:first-child { box-shadow: inset 3px 0 0 var(--c-critical); }
+.qtable tr[data-status="done"] td { color: var(--c-idle); }
+
+/* 상태 막대(관리자 화면 맨 위 한 줄) */
+.statusbar { display: flex; flex-wrap: wrap; background: var(--c-panel); border: 1px solid var(--c-line); border-radius: 4px; }
+.statusbar > div { padding: 8px 18px; border-right: 1px solid var(--c-line-soft); font-size: 13px; color: var(--c-ink-2); }
+.statusbar > div:last-child { border-right: 0; }
+.statusbar b { display: block; font-size: 22px; line-height: 1.2; color: var(--c-ink); font-weight: 700; }
+.statusbar .alert b { color: var(--c-critical); }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
+
+/* 앱 틀: 위 막대 + 본문 */
+.app { min-height: 100vh; display: flex; flex-direction: column; }
+.app-main { flex: 1; min-height: 0; padding: 12px; }
+.topbar { flex: none; height: 44px; display: flex; align-items: center; gap: 28px; padding: 0 16px; background: var(--c-bar); color: #fff; }
+.topbar strong { font-size: 15px; }
+.topbar nav { display: flex; height: 100%; }
+.topbar a { display: flex; align-items: center; height: 100%; padding: 0 14px; color: #c8d2dc; text-decoration: none; font-size: 13px; border-bottom: 3px solid transparent; }
+.topbar a:hover { color: #fff; background: rgba(255, 255, 255, 0.06); }
+.topbar a[aria-current="page"] { color: #fff; font-weight: 700; border-bottom-color: #6ea0f0; }
+.topbar a:focus-visible { outline: 2px solid #6ea0f0; outline-offset: -2px; }
+.topbar .topbar-right { margin-left: auto; }
