@@ -38,6 +38,8 @@ export type LiveRow = {
   open_actions: number;
 };
 
+export type MinuteRow = { agent_id: string; window_start: string; abuse_ms: number };
+
 export type ProtectionRow = {
   action_id: string;
   created_at: string;
@@ -83,6 +85,7 @@ export const api = {
   feedback: (id: string, b: { call_id: string; target: string; segment_seq?: number }) => call(`/api/agents/${id}/feedback`, b),
   live: () => call<LiveRow[]>("/api/admin/live"),
   protection: () => call<ProtectionRow[]>("/api/admin/protection?limit=50"),
+  minutes: (n = 60) => call<MinuteRow[]>(`/api/admin/minutes?minutes=${n}`),
   setStatus: (actionId: string, status: "acknowledged" | "done") => call(`/api/admin/protection/${actionId}/${status}`, {}),
 };
 
