@@ -82,7 +82,7 @@ button.stop{background:#d64545}.big{font-size:22px;font-weight:700}
 <div class="row"><b>마이크</b><select id="mic"><option value="">시스템 기본 마이크</option></select><span class="note">소리가 0으로만 들어오면 다른 마이크를 고르세요</span></div>
 <div class="row"><button id="go" onclick="toggle('mic')">🎙 마이크로 시작</button><button id="goTab" onclick="toggle('tab')">📞 통화 탭 소리로 시작</button><div id="meter"><i id="lvl"></i></div></div>
 <p class="note">통화 탭 소리: 크롬에서 Google Meet 등으로 통화 중인 탭을 고르고 <b>"탭 오디오도 공유"를 켜세요</b>. 그 탭의 원래 소리는 꺼지고 바뀐 목소리만 들립니다.</p>
-<div class="row"><label class="toggle"><input type="checkbox" id="on" checked> AI 변환</label></div>
+<div class="row"><label class="toggle"><input type="checkbox" id="on" checked> AI 변환</label><span id="remote" class="note" style="display:none;color:#2563c9;font-weight:700">대시보드 상담원 화면에서 조정 중</span></div>
 <div class="row"><b>재생 여유</b><select id="buf" onchange="reBuf=true"><option value="0.08">0.08초 (가장 빠름, 끊김 많음)</option><option value="0.2">0.2초</option>
 <option value="0.35" selected>0.35초 (기본, 처리 시간이 흔들려도 안 끊김)</option><option value="0.5">0.5초</option></select>
 <span class="note">끊기면(지지직) 늘리고, 늦게 들리면 줄이세요</span></div>
@@ -151,12 +151,17 @@ async function pump(){if(busy)return;busy=true;
   try{const r=await fetch('/chunk?sid='+sid,{method:'POST',body:c.a.buffer,headers:{'X-Voice':$('voice').value,'X-Alpha':$('alpha').value,
     'X-Mean':$('mean').checked?'1':'0','X-On':$('on').checked?'1':'0','X-Auto':$('auto').checked?'1':'0'}});
    if(!r.ok)throw new Error('서버 '+r.status+': '+await r.text());
-   const o=new Float32Array(await r.arrayBuffer());got++;ms.push(+r.headers.get('X-Ms'));showAll(r.headers);play(o,c.t);}
+   const o=new Float32Array(await r.arrayBuffer());got++;ms.push(+r.headers.get('X-Ms'));showAll(r.headers);syncRemote(r.headers);play(o,c.t);}
   catch(e){$('msg').textContent='오류: '+e;}
   const a=ms.slice(-10),avg=a.reduce((x,y)=>x+y,0)/a.length;$('sMs').textContent=avg.toFixed(0)+'ms';
   $('sQ').textContent=q.length;$('sLat').textContent=lat.toFixed(2)+'초';}
  busy=false;}
 let muteN=0;
+// 엔진이 대시보드 설정(agent.control)을 따를 때: 이 화면의 버튼을 그 값으로 맞추고 잠근다(두 곳에서 따로 바꾸지 않게)
+function syncRemote(h){const m=h.get('X-Remote'),lock=m!==null;$('remote').style.display=lock?'':'none';
+ for(const id of ['on','auto','alpha','voice'])$(id).disabled=lock;if(!lock)return;
+ $('on').checked=m!=='off';$('auto').checked=m==='auto';$('alpha').value=h.get('X-Remote-Alpha');$('aval').textContent=h.get('X-Remote-Alpha');
+ $('voice').value=h.get('X-Remote-Voice');}
 function showAll(h){const p=h.get('X-Anger');if(p===null)return;   // 통합 시연 서버일 때만 판별기·욕설 필터 칸을 보여 줌
  if($('allCard').style.display==='none'){$('allCard').style.display='';$('alpha').value=0.8;$('aval').textContent='0.8';}   // 통합 시연은 발표 결과와 같은 세기 0.8로 시작
  const v=+p,thr=+h.get('X-Thr'),m=h.get('X-Mode');$('aP').textContent=v<0?'-':v.toFixed(2);$('abar').style.width=Math.max(0,v)*100+'%';$('athr').style.left=thr*100+'%';
