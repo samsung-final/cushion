@@ -215,7 +215,7 @@ WavLM에 최근 1초 창만 넣고, 보코더에 새 조각 + 앞 8프레임만 
 
 ## 통합 시연: 감정 판별기 + 목소리 변환 + 욕설 묵음 (12/11)
 
-`CUSHION_ALL=1`로 `evc/stream_gpu/server.py`를 실행하면 한 서버, 한 마이크로 세 가지가 함께 돕니다. 욕설 필터는 옆 `filter/` 폴더에서 불러오며 저장소에는 없습니다(팀 안에서만 공유).
+`CUSHION_ALL=1`로 `engine/stream_gpu/server.py`(PC 패키지)를 실행하면 한 서버, 한 마이크로 세 가지가 함께 돕니다. 욕설 필터는 옆 `filter/` 폴더에서 불러오며 저장소에는 없습니다(팀 안에서만 공유).
 
 ```
 0.24초 조각 ─┬─ 욕설 필터(조각마다) ── 욕설이면 그 조각 묵음(앞뒤 5ms 페이드)
@@ -240,13 +240,13 @@ WavLM에 최근 1초 창만 넣고, 보코더에 새 조각 + 앞 8프레임만 
 |---|---|
 | `evc/demo_voice.py` | 목표 목소리 재료(pool) 만들기와 문장 단위 변환 |
 | `evc/demo_stream.py` | 0.24초 조각 실시간 변환 웹 데모(브라우저 마이크) |
-| `evc/stream_gpu/` | 그래픽카드 PC용 패키지: `server.py`(목소리 6개, 재료 fp16, `CUSHION_ALL=1`이면 통합 시연), `build_package.sh`(zip 만들기), `실행.bat` |
+| `../engine/stream_gpu/` | 그래픽카드 PC용 패키지(12/14 `engine/`으로 옮김): `server.py`(목소리 6개, 재료 fp16, `CUSHION_ALL=1`이면 통합 시연), `build_package.sh`(zip 만들기), `실행.bat` |
 | `evc/voice_tts.py` | Edge TTS 한국어 남·여 목소리로 차분한 문장 재료 만들기 (`pip install edge-tts av`) |
 | `evc/voice_denoise.py` | 재료 녹음 잡음 제거 후 pool 다시 만들기 (`python models/evc/voice_denoise.py choi cha`) |
 | `evc/team_rec_check.py`, `evc/team_align.py` | 팀원 녹음 점검, 화남-차분 쌍 정렬 |
 | `evc/demo_web.py`, `evc/latency_ko.py`, `evc/listen_ko.py`, `evc/gate_check.py` | 웹 데모, CPU 지연 측정, 블라인드 청취 세트·채점, 최근 2초만으로 분노 감지 점검 |
 
-**버린 시도 (기록용으로 코드 보관):** `train_ko_adv.py`(진짜·가짜 가려내기 학습), `nsf.py`(음높이 입력 보코더), `soften_dsp.py`(신호 처리로 부드럽게), `gv.py`(변환 출력의 시간 변화 폭 보정), `train_ko_bal.py`(화자 균형 학습), `naturalness.py`(기계음 자동 지표 후보, 귀와 맞지 않음), `vocoder_calm_data.py`(차분한 음성 보코더 데이터). 모두 청취 시험의 기계음 문제를 풀지 못했습니다.
+**버린 시도 (기록용으로 `evc/archive/`에 보관, 12/14 옮김):** `train_ko_adv.py`(진짜·가짜 가려내기 학습), `soften_dsp.py`(신호 처리로 부드럽게), `gv.py`(변환 출력의 시간 변화 폭 보정), `train_ko_bal.py`(화자 균형 학습), `naturalness.py`(기계음 자동 지표 후보, 귀와 맞지 않음), `vocoder_calm_data.py`(차분한 음성 보코더 데이터). 모두 청취 시험의 기계음 문제를 풀지 못했습니다. `nsf.py`(음높이 입력 보코더)도 버린 시도지만 `demo_web.py`·`vocoder_ft.py`가 불러 써서 `evc/`에 둡니다. 실행은 `python models/evc/archive/<파일>.py`.
 
 가중치(`*.pt`), 녹음, 목표 목소리 재료는 Git에 올리지 않습니다. 욕설 필터(V5w·CTC, 방현수·차희성) 가중치와 자료는 팀 안에서만 공유합니다.
 

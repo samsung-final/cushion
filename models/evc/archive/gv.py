@@ -6,9 +6,9 @@
      학습이 필요 없다. 실시간에서는 μ를 지난 구간 이동 평균으로 바꿔 쓸 수 있다.
 
 사용법
-  python models/evc/gv.py fit  <변환모델.pt> <배율 저장 .pt>            # 학습 쌍 300개로 배율 계산
-  python models/evc/gv.py eval <변환모델.pt> <배율.pt>                   # 검증 화자: k별 왕복 불일치·변환량·변화 폭
-  python models/evc/gv.py clips <변환모델.pt> <배율.pt> <출력폴더> k...   # 시험 5문장 클립(GAN7000)
+  python models/evc/archive/gv.py fit  <변환모델.pt> <배율 저장 .pt>            # 학습 쌍 300개로 배율 계산
+  python models/evc/archive/gv.py eval <변환모델.pt> <배율.pt>                   # 검증 화자: k별 왕복 불일치·변환량·변화 폭
+  python models/evc/archive/gv.py clips <변환모델.pt> <배율.pt> <출력폴더> k...   # 시험 5문장 클립(GAN7000)
 """
 import os
 import random
@@ -19,10 +19,10 @@ import soundfile as sf
 import torch
 import torch.nn.functional as F
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path[:0] = [os.path.dirname(os.path.abspath(__file__)), os.path.dirname(os.path.dirname(os.path.abspath(__file__)))]   # archive/ 와 위 evc/(train·judge·demo_web)
 from train import Converter  # noqa: E402
 
-ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))   # 저장소 맨 위(data/가 있는 곳)
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))   # 저장소 맨 위(data/가 있는 곳)
 DATA = os.path.join(ROOT, "data")
 ALPHA = 0.8
 

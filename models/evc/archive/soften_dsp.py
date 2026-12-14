@@ -5,7 +5,7 @@ A. 대역별 음량 옮기기: 변환 모델+보코더 출력에서 '대역별·
 B. 신호 처리: 큰 소리 압축 + 2~5kHz 날카로움 낮추기 + 음높이 낮추기(평소 목소리 음높이 쪽으로).
 A+B: A 뒤에 음높이만 낮추기.
 
-사용법: python models/evc/soften_dsp.py   (조원 녹음 17~20번 화남 → samples/listen_ko/기계음_새방법/)
+사용법: python models/evc/archive/soften_dsp.py   (조원 녹음 17~20번 화남 → samples/listen_ko/기계음_새방법/)
 """
 import os
 import sys
@@ -16,10 +16,10 @@ import torch
 import torchaudio.functional as AF
 
 sys.argv = sys.argv[:1]
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path[:0] = [os.path.dirname(os.path.abspath(__file__)), os.path.dirname(os.path.dirname(os.path.abspath(__file__)))]   # archive/ 와 위 evc/(train·judge·demo_web)
 import demo_web as D  # noqa: E402
 
-ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))   # 저장소 맨 위(data/가 있는 곳)
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))   # 저장소 맨 위(data/가 있는 곳)
 SR, NFFT, HOP = 16000, 512, 128
 WIN = torch.hann_window(NFFT)
 D.cv.load_state_dict(torch.load(os.path.join(ROOT, "data/models/converter_ko_team2/converter_ko.pt")))

@@ -5,9 +5,9 @@
    보코더가 소리로 '그대로 실현할 수 있는' 특징이면 작고, 실제 목소리에 없는 뭉개진 특징이면 크다.
    여기서는 클립만 있으므로 같은 화자 번호의 조건끼리가 아니라, 변환 과정을 다시 돌려 f를 만든다(conv_clips 설정과 같음).
 
-사용법: python models/evc/naturalness.py roundtrip   → 기계음_출처확인과 같은 5문장, 조건별 왕복 불일치
-       python models/evc/naturalness.py converters <변환모델.pt ...>  → 검증 화자로 변환 모델 비교(GAN7000)
-       python models/evc/naturalness.py utmos <wav 폴더>
+사용법: python models/evc/archive/naturalness.py roundtrip   → 기계음_출처확인과 같은 5문장, 조건별 왕복 불일치
+       python models/evc/archive/naturalness.py converters <변환모델.pt ...>  → 검증 화자로 변환 모델 비교(GAN7000)
+       python models/evc/archive/naturalness.py utmos <wav 폴더>
 """
 import glob
 import json
@@ -20,9 +20,9 @@ import soundfile as sf
 import torch
 import torch.nn.functional as F
 
-ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))   # 저장소 맨 위(data/가 있는 곳)
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))   # 저장소 맨 위(data/가 있는 곳)
 DATA = os.path.join(ROOT, "data")
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path[:0] = [os.path.dirname(os.path.abspath(__file__)), os.path.dirname(os.path.dirname(os.path.abspath(__file__)))]   # archive/ 와 위 evc/(train·judge·demo_web)
 
 
 def utmos_folder(folder):

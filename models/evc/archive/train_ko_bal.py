@@ -8,7 +8,7 @@
 검증: ETRI 25번(남성, 학습에 안 씀)의 L1으로 가장 좋은 epoch를 고른다. acriil 검증 L1도 함께 출력한다.
 
 환경 변수: EPOCHS(기본 30), PER_EPOCH(epoch당 뽑는 쌍 수, 기본 3000), LR(기본 1e-3), PATIENCE(기본 6)
-사용법: python models/evc/train_ko_bal.py <작업폴더>   → <작업폴더>/converter_ko.pt
+사용법: python models/evc/archive/train_ko_bal.py <작업폴더>   → <작업폴더>/converter_ko.pt
 """
 import os
 import sys
@@ -16,10 +16,10 @@ import time
 
 import torch
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path[:0] = [os.path.dirname(os.path.abspath(__file__)), os.path.dirname(os.path.dirname(os.path.abspath(__file__)))]   # archive/ 와 위 evc/(train·judge·demo_web)
 from train import Converter, batches, l1  # noqa: E402
 
-ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))   # 저장소 맨 위(data/가 있는 곳)
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))   # 저장소 맨 위(data/가 있는 곳)
 M = os.path.join(ROOT, "data", "models")
 WORK = sys.argv[1]
 os.makedirs(WORK, exist_ok=True)

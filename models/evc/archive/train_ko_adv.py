@@ -7,7 +7,7 @@
      G는 기존 converter_ko.pt에서 시작한다. GAN은 검증 L1로 고르면 안 되므로 epoch마다 저장하고 나중에 왕복 불일치·청취로 고른다.
 
 환경 변수: ADV_W(기본 0.5), FM_W(기본 1.0, 0이면 끔), EPOCHS(기본 12), LR(기본 2e-4), CROP(기본 64), PHONE(전화 음질), INIT(시작점)
-사용법: python models/evc/train_ko_adv.py <작업폴더>
+사용법: python models/evc/archive/train_ko_adv.py <작업폴더>
   → <작업폴더>/converter_adv_eNN.pt (epoch마다), train_adv.log는 표준 출력을 저장해 쓴다.
 """
 import os
@@ -21,10 +21,10 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path[:0] = [os.path.dirname(os.path.abspath(__file__)), os.path.dirname(os.path.dirname(os.path.abspath(__file__)))]   # archive/ 와 위 evc/(train·judge·demo_web)
 from train import Converter, batches, l1  # noqa: E402
 
-ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))   # 저장소 맨 위(data/가 있는 곳)
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))   # 저장소 맨 위(data/가 있는 곳)
 DATA = os.path.join(ROOT, "data")
 WORK = sys.argv[1]
 os.makedirs(WORK, exist_ok=True)

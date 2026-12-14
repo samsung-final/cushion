@@ -1,7 +1,7 @@
 """쿠션 이벤트 보내기 (형식: contracts/events.md).
 
 KAFKA_BOOTSTRAP(예: localhost:9092)이 있으면 Kafka로, 없으면 JSON 한 줄씩 표준 출력(또는 EVENTS_FILE)으로 보낸다.
-엔진(models/evc/stream_gpu/server.py)과 가상 통화 생성기(engine/sim/call_simulator.py)가 같이 쓴다.
+엔진(engine/stream_gpu/server.py)과 가상 통화 생성기(engine/sim/call_simulator.py)가 같이 쓴다.
 """
 import json
 import os
