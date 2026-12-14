@@ -42,8 +42,12 @@ export default function AdminPage() {
   const open = prot.filter((p) => p.status === "open");
 
   const act = async (id: string, s: "acknowledged" | "done") => {
-    await api.setStatus(id, s);
-    reload();
+    try {
+      await api.setStatus(id, s);
+    } catch (e) {
+      notifications.show({ color: "red", title: "상태를 바꾸지 못했습니다", message: String(e) });
+    }
+    reload().catch(() => undefined);
   };
 
   return (

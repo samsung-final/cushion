@@ -17,6 +17,13 @@ KAFKA_BOOTSTRAP=localhost:9092 python3 ../engine/sim/call_simulator.py --agents 
 - 대시보드는 `mart_*` 뷰만 읽는다. 알림은 `protection.action` 토픽을 구독한다.
 - 가상 통화 생성기의 `--agents`는 DB에 넣은 상담원 수(12)를 넘기지 않는다. 없는 상담원 ID는 외래 키에 걸려 Flink 작업이 3번 재시작 후 멈춘다.
 - 학습·시연 중에는 `docker compose stop`으로 메모리를 돌려받는다.
+- **Flink 작업이 도는 중에 `seed_fake.py`(기존 기록을 지우고 새로 넣음)를 실행하지 않는다.** Flink가 들고 있던 지운 통화의 알림을 쓰다가 외래 키 오류로 3번 재시작 후 멈춘다. 다시 넣으려면 생성기를 멈추고 → 넣고 → 지난 이벤트를 건너뛰고 → 작업을 다시 제출한다:
+  ```bash
+  python3 db/seed/seed_fake.py | docker exec -i cushion-postgres psql -U cushion -d cushion -q
+  # http://localhost:8081 에서 기존 작업 Cancel 후
+  docker exec cushion-kafka /opt/kafka/bin/kafka-consumer-groups.sh --bootstrap-server localhost:9092 --group cushion-flink --reset-offsets --all-topics --to-latest --execute
+  docker compose run --rm flink-sql
+  ```
 
 ### 접속 정보 (로컬 개발용, 이 PC에서만 접속됨)
 

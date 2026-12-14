@@ -14,6 +14,7 @@ import json
 import os
 import re
 import uuid
+from collections import OrderedDict
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from typing import Literal, Optional
@@ -54,6 +55,19 @@ class Hub:
 
 hub = Hub()
 state: dict = {}
+seen_actions: "OrderedDict[str, None]" = OrderedDict()   # 이미 보낸 action_id(최근 5000개)
+
+
+def first_time(action_id: Optional[str]) -> bool:
+    """같은 조치가 Kafka에 여러 번 올 수 있다(노출 근거 값 갱신, 작업 재시작). 화면에는 한 번만 보낸다."""
+    if not action_id:
+        return True
+    if action_id in seen_actions:
+        return False
+    seen_actions[action_id] = None
+    if len(seen_actions) > 5000:
+        seen_actions.popitem(last=False)
+    return True
 
 
 async def relay_alerts():
@@ -82,6 +96,8 @@ async def _relay(consumer):
         try:
             alert = json.loads(msg.value)
         except ValueError:
+            continue
+        if not first_time(alert.get("action_id")):
             continue
         alert["received_at"] = now_iso()
         await hub.send_all(alert)
@@ -182,15 +198,21 @@ async def control(agent_id: str, body: ControlIn):
     return await send_event("agent.control", "control", agent_id, me_row.get("call_id"), **body.model_dump())
 
 
+async def own_call(agent_id: str, call_id: str):
+    """신고·피드백은 그 상담원의 지금 통화에만. 남의 통화나 끝난 통화 번호로 보내면 409."""
+    if (await me(agent_id)).get("call_id") != call_id:
+        raise HTTPException(409, "지금 통화가 아닙니다(통화가 끝났거나 다른 상담원의 통화)")
+
+
 @app.post("/api/agents/{agent_id}/report")
 async def report(agent_id: str, body: ReportIn):
-    await me(agent_id)
+    await own_call(agent_id, body.call_id)
     return await send_event("agent.report", "report", agent_id, body.call_id, source="button", reason=body.reason)
 
 
 @app.post("/api/agents/{agent_id}/feedback")
 async def feedback(agent_id: str, body: FeedbackIn):
-    await me(agent_id)
+    await own_call(agent_id, body.call_id)
     return await send_event("agent.feedback", "feedback", agent_id, body.call_id, target=body.target, segment_seq=body.segment_seq)
 
 
@@ -210,16 +232,21 @@ async def protection(status: Optional[Literal["open", "acknowledged", "done"]] =
 
 @app.post("/api/admin/protection/{action_id}/{new_status}")
 async def set_status(action_id: str, new_status: Literal["acknowledged", "done"]):
-    """관리자가 알림을 확인·처리함. 이 화면에서 DB에 쓰는 유일한 곳(운영 이벤트가 아니라 관리자 업무 기록)."""
+    """관리자가 알림을 확인·처리함. 이 화면에서 DB에 쓰는 유일한 곳(운영 이벤트가 아니라 관리자 업무 기록).
+    상태는 앞으로만 간다: open → acknowledged → done (완료를 다시 '확인'으로 되돌리지 않음)."""
     if not re.match(r"^[0-9a-f]{32}$", action_id):
         raise HTTPException(400, "bad action_id")
     async with state["pool"].connection() as conn:
         cur = await conn.execute(
             "UPDATE protection_actions SET status = %s, acknowledged_at = coalesce(acknowledged_at, now()) "
-            "WHERE action_id = %s RETURNING action_id, status", (new_status, action_id))
+            "WHERE action_id = %s AND (status = 'open' OR %s = 'done') RETURNING action_id, status",
+            (new_status, action_id, new_status))
         row = await cur.fetchone()
+        if not row:
+            cur = await conn.execute("SELECT status FROM protection_actions WHERE action_id = %s", (action_id,))
+            old = await cur.fetchone()
     if not row:
-        raise HTTPException(404, "no such action")
+        raise HTTPException(409 if old else 404, f"이미 {old['status']} 상태" if old else "no such action")
     return row
 
 
