@@ -3,6 +3,8 @@ chcp 65001 >nul
 cd /d "%~dp0"
 rem 크롬 대신 다른 브라우저(예: Aside)로 열려면 아래 줄 맨 앞 rem을 지우고 실행 파일 경로를 적으세요
 rem set BROWSER=C:\경로\Aside.exe
+rem 잡음 제거를 켜려면(듣는 사람 쪽 소리만, 16ms 더 늦음) 아래 줄 맨 앞 rem을 지우세요
+rem set DENOISE=1
 rem 대시보드와 연결(상담원 화면의 변환 설정을 따르고, 통화 기록을 보냄): 아래 세 줄 맨 앞 rem을 지우고 Kafka 주소·상담원 번호를 적으세요
 rem set CUSHION_ALL=1
 rem set KAFKA_BOOTSTRAP=192.168.0.10:9092

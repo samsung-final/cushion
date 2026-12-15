@@ -4,7 +4,7 @@
 
 | 파일 | 역할 |
 |---|---|
-| `stream_gpu/` | 그래픽카드 PC 시연 서버: 0.24초 조각마다 감정 판별 → 분노면 목표 목소리로 변환, 욕설 묵음(`CUSHION_ALL=1`). `build_package.sh`로 zip 묶음을 만들어 PC에서 `실행.bat` |
+| `stream_gpu/` | 그래픽카드 PC 시연 서버: 0.24초 조각마다 감정 판별 → 분노면 목표 목소리로 변환, 욕설 묵음(`CUSHION_ALL=1`). 잡음 제거(`DENOISE=1`, 듣는 사람 쪽만, `../models/denoise/`). `build_package.sh`로 zip 묶음을 만들어 PC에서 `실행.bat` |
 | `events.py` | 엔진 이벤트를 `contracts/events.md` 형식으로 Kafka에 보냄(`KAFKA_BOOTSTRAP` 없으면 화면 출력) |
 | `sim/call_simulator.py` | 모델 없이 상담원 여러 명의 가상 통화 이벤트를 만듦(대시보드·파이프라인 시험용) |
 
