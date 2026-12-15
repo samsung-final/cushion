@@ -186,6 +186,7 @@ class ControlIn(BaseModel):
     auto_mode: bool
     strength: float = Field(ge=0, le=1)
     voice_id: Literal["kim", "choi", "bang", "cha", "tts_m", "tts_f"]
+    denoise_enabled: bool = True
 
 
 class ReportIn(BaseModel):

@@ -112,6 +112,7 @@
 | `auto_mode` | 불리언 (분노일 때만 자동으로 켬) |
 | `strength` | 0~1 |
 | `voice_id` | `kim` \| `choi` \| `bang` \| `cha` \| `tts_m` \| `tts_f` |
+| `denoise_enabled` | 불리언 (고객 쪽 잡음 제거, 듣는 소리에만. 없으면 true) |
 
 ### protection.action (Flink → 대시보드)
 

@@ -96,7 +96,7 @@ CREATE TABLE src_feedback (
 
 CREATE TABLE src_control (
     event_id STRING, event_time TIMESTAMP_LTZ(3), call_id STRING, agent_id STRING,
-    conversion_enabled BOOLEAN, auto_mode BOOLEAN, strength DOUBLE, voice_id STRING,
+    conversion_enabled BOOLEAN, auto_mode BOOLEAN, strength DOUBLE, voice_id STRING, denoise_enabled BOOLEAN,
     pt AS PROCTIME()
 ) WITH (
     'connector' = 'kafka', 'topic' = 'agent.control',
@@ -157,7 +157,7 @@ CREATE TABLE pg_setting_changes (
 );
 
 CREATE TABLE pg_agent_settings (
-    agent_id STRING, conversion_enabled BOOLEAN, auto_mode BOOLEAN, strength DOUBLE, voice_id STRING, updated_at TIMESTAMP(3),
+    agent_id STRING, conversion_enabled BOOLEAN, auto_mode BOOLEAN, strength DOUBLE, voice_id STRING, denoise_enabled BOOLEAN, updated_at TIMESTAMP(3),
     PRIMARY KEY (agent_id) NOT ENFORCED
 ) WITH (
     'connector' = 'jdbc', 'table-name' = 'agent_settings',
@@ -278,7 +278,7 @@ INSERT INTO pg_setting_changes
 SELECT event_id, call_id, agent_id, CAST(event_time AS TIMESTAMP(3)), conversion_enabled, strength, voice_id FROM src_control WHERE event_id IS NOT NULL AND agent_id IS NOT NULL AND event_time IS NOT NULL;
 
 INSERT INTO pg_agent_settings
-SELECT agent_id, conversion_enabled, auto_mode, strength, voice_id, CAST(event_time AS TIMESTAMP(3))
+SELECT agent_id, conversion_enabled, auto_mode, strength, voice_id, COALESCE(denoise_enabled, TRUE), CAST(event_time AS TIMESTAMP(3))
 FROM (SELECT *, ROW_NUMBER() OVER (PARTITION BY agent_id ORDER BY pt DESC) AS rn FROM src_control WHERE agent_id IS NOT NULL)
 WHERE rn = 1;
 
