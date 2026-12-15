@@ -60,6 +60,8 @@ class SplitZip:
         tail = self._read_disk(len(self.parts) - 1, max(0, self.sizes[-1] - 70000), min(70000, self.sizes[-1]))
         e = tail.rfind(b"PK\x05\x06")
         _, disk, cd_disk, _, n_tot, cd_size, cd_off, _ = struct.unpack("<IHHHHIIH", tail[e:e + 22])
+        if disk + 1 != len(self.parts):
+            raise RuntimeError(f"{os.path.basename(last_zip)}: 분할 조각 {disk + 1}개가 필요한데 {len(self.parts)}개뿐(다 받았는지 확인)")
         if 0xFFFF in (cd_disk, n_tot) or 0xFFFFFFFF in (cd_size, cd_off):            # zip64
             l = tail.rfind(b"PK\x06\x07")
             _, z64_disk, z64_off, _ = struct.unpack("<IIQI", tail[l:l + 20])
@@ -147,7 +149,8 @@ def main():
     zips = {p: SplitZip(os.path.join(a.src, f"FSD50K.{p}_audio.zip")) for p in ("dev", "eval")}
     cap = {"train": a.cap_h * 3600 * SR, "val": a.cap_h * 3600 * SR / 8, "test": a.cap_h * 3600 * SR / 8}
     used = {(s, c): 0 for s in cap for c in range(9)}
-    bufs, idx, pos, credits = {s: [] for s in cap}, {s: [] for s in cap}, {s: 0 for s in cap}, []
+    idx, pos, credits = {s: [] for s in cap}, {s: 0 for s in cap}, []
+    raw = {s: open(os.path.join(out, f"noise_fsd_{s}.raw"), "wb") for s in cap}   # 메모리에 모으지 않고 바로 씀(학습과 같이 돌아도 되게)
     for i, (part, fname, cat, split, up, lic) in enumerate(rows):
         if used[(split, cat)] >= cap[split]:
             continue
@@ -159,13 +162,22 @@ def main():
         if len(x) < SR // 2 or pk < 1e-4 or not np.isfinite(x).all():
             continue
         q = np.round(x / pk * 0.9 * 32767).astype(np.int16)
-        bufs[split].append(q); idx[split].append((pos[split], len(q), 10 + cat)); pos[split] += len(q)
+        raw[split].write(q.tobytes()); idx[split].append((pos[split], len(q), 10 + cat)); pos[split] += len(q)
         used[(split, cat)] += len(q)
         credits.append((part, fname, split, cat, up, lic))
         if len(credits) % 500 == 0:
             print(f"{len(credits)}개 ({i}/{len(rows)} 살펴봄)", flush=True)
     for s in cap:
-        np.save(os.path.join(out, f"noise_fsd_{s}.npy"), np.concatenate(bufs[s]) if bufs[s] else np.zeros(0, np.int16))
+        raw[s].close()
+        rp = os.path.join(out, f"noise_fsd_{s}.raw")
+        mm = np.lib.format.open_memmap(os.path.join(out, f"noise_fsd_{s}.npy"), mode="w+", dtype=np.int16, shape=(pos[s],))
+        if pos[s]:
+            src = np.memmap(rp, dtype=np.int16, mode="r", shape=(pos[s],))
+            for st in range(0, pos[s], 1 << 24):                 # 32MB씩 옮김
+                mm[st:st + (1 << 24)] = src[st:st + (1 << 24)]
+            del src
+        mm.flush(); del mm
+        os.remove(rp)
         k = np.array(idx[s], np.int64).reshape(-1, 3)
         np.save(os.path.join(out, f"noise_fsd_{s}_idx.npy"), k)
         print(f"{s}: {len(k)}개 {k[:, 1].sum() / SR / 3600:.1f}시간, 종류별 시간 "

@@ -99,7 +99,7 @@ run3 종류별: 생활 +6.0, 웅성거림 +2.6, 옆 사람 +1.3, 기계·공장 
 `train.py --scenes 0.7 --rebalance`는 걸음의 70%를 상황 라이브러리로 섞고, 검증 때마다 약한 종류·경로를 더 자주 뽑습니다. best는 (상황 평균 + 아래 10% 칸) / 2로 고릅니다.
 run3는 검증에서 best(12,000걸음)보다 마지막 저장(28,000걸음)이 시험표·고정 벤치·깊은 검토 모두에서 앞서 28,000걸음을 씁니다.
 
-## 실제 녹음 잡음·방 울림 (run4, 진행 중)
+## 실제 녹음 잡음·방 울림 (run4)
 
 합성만으로는 실제 소리의 결을 다 못 담아서, 공개 실제 녹음을 더합니다. `train.py --ext <폴더>`를 주면 생활 잡음·음악·웅성거림 등의 절반을 실제 녹음으로, 잔향의 절반을 실제·모의 방 울림으로 바꿉니다.
 
@@ -107,11 +107,25 @@ run3는 검증에서 best(12,000걸음)보다 마지막 저장(28,000걸음)이 
 |---|---|---|
 | MUSAN | CC BY 4.0 | 잡음 912개, 음악(곡마다 앞 60초, 최대 4시간). jamendo 음악은 일부가 CC BY-ND라 통째로 뺌 |
 | RIRS_NOISES | Apache 2.0 | 실제 방 울림 325개, 방 전체 잡음 92개, 모의 방 울림 8,000개 |
-| FSD50K (받는 중) | CC0·CC BY만 | 사람 목소리 라벨 제외, 라벨로 9종에 나눔. 쓴 파일과 저작자는 `fsd50k_used.csv`에 남김 |
+| FSD50K | CC0·CC BY만 | 사람 목소리 라벨 제외, 라벨로 9종에 나눔. 쓴 파일과 저작자는 `fsd50k_used.csv`에 남김 |
 
 - 나누기: 파일 이름 해시로 train 80% / val 10% / test 10%. FSD50K는 원래 dev/eval 나눔을 따름
 - 잡음 배열은 학습 중 메모리에 다 올리지 않고 디스크에서 바로 읽습니다(mmap). 폴더는 SSD에 두세요
-- `bench_real.py`: 실제 녹음 잡음 4종 × (방 울림 없이/있게) × SNR 0·10dB 시험
+- `bench_real.py`: 실제 녹음 잡음 3종(MUSAN 잡음·음악, 방 전체 잡음) × (방 울림 없이/있게) × SNR 0·10dB × 8개 = 96개 시험. RIRS 점 잡음은 MUSAN 잡음과 같은 녹음이라 뺌
+- Windows에서는 GPU에 잡아 둔 메모리도 시스템 commit에 잡혀, 큰 모델 학습이 메모리 부족으로 멈출 수 있습니다. `--accum k`는 배치를 k번에 나눠 계산합니다(결과는 같고 GPU 메모리는 1/k). run4는 8까지 올려 끝까지 돌았습니다
+
+run4는 run3보다 4배 큰 모델(5.63M, 채널 32·64·96·128, 은닉 512)에 실제 녹음 잡음 17.4시간을 섞어 70,000걸음 학습했습니다. 시험 세트(SI-SDR 개선 dB):
+
+| 항목 | run3 28k (시연 팩) | run4 64k (best) | run4 70k |
+|---|---|---|---|
+| 실제 녹음 잡음 | +5.97 | **+6.42** | +6.36 |
+| 54가지 상황 평균 / 아래 10% 칸 | **+6.28 / +0.41** | +5.88 / +0.11 | +5.84 / +0.06 |
+| 기존 합성 / 전화 | **+7.45 / +4.46** | +7.16 / +4.02 | +7.15 / +3.89 |
+| 배경이 다른 사람 말소리 | **+4.07** | +2.99 | +3.01 |
+| 발음기호 오류율 / 화자 유사도 | **0.299 / 0.831** | 0.317 / 0.819 | 0.312 / 0.820 |
+| CPU 처리 시간(0.24초 조각당) | **6.0ms** | 8.4ms | 11.0ms |
+
+실제 녹음 잡음에만 강해지고 나머지는 모두 run3보다 낮아서, 시연 팩은 run3 28k를 그대로 둡니다.
 
 ## 재현
 
@@ -124,8 +138,11 @@ python models/denoise/train/train.py --name run3 --init <run1 best.pt> --scenes 
 python models/denoise/train/bench_scenes.py --name run3 --ckpt <best.pt>
 python models/denoise/train/prepare_ext.py --musan <musan> --rirs <RIRS_NOISES> --out <SSD 폴더>
 python models/denoise/train/prepare_fsd50k.py --src <FSD50K zip 폴더> --out <SSD 폴더>
-python models/denoise/train/train.py --name run4 --ch 32,64,96,128 --hidden 512 --scenes 0.7 --rebalance \
-       --phone 0.4 --rumble 0.15 --babble 0.17 --asym 2 --lr 1e-3 --steps 70000 --ext <SSD 폴더>
+python models/denoise/train/train.py --name run2 --ch 32,64,96,128 --hidden 512 \
+       --phone 0.4 --rumble 0.15 --babble 0.17 --asym 2       # 큰 모델 출발점, 4,000걸음쯤에서 멈춤
+python models/denoise/train/train.py --name run4 --ch 32,64,96,128 --hidden 512 --init <run2 last.pt> \
+       --scenes 0.7 --rebalance --phone 0.4 --rumble 0.15 --babble 0.17 --asym 2 --lr 1e-3 --steps 70000 \
+       --bs 32 --accum 8 --data <SSD 폴더> --mmap --ext <SSD 폴더>/data_ext
 python models/denoise/train/review.py --ckpt <best.pt> --out <폴더>
 ```
 

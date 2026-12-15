@@ -127,18 +127,23 @@ class ExtBank:
 
     def __init__(self, folder, split):
         # 잡음은 메모리에 올리지 않고 디스크에서 바로 읽음(mmap). 폴더는 SSD에 둘 것(HDD면 느림). 메모리 부족으로 학습이 멈춘 일(12/14) 대비
-        self.nzs, idxs = [], []
+        self.nzs, self.paths, idxs = [], [], []
         for pre in ("noise_ext", "noise_fsd"):                                  # MUSAN·RIRS_NOISES, FSD50K(있으면)
             f = os.path.join(folder, f"{pre}_{split}.npy")
             if os.path.exists(f):
                 ix = np.load(os.path.join(folder, f"{pre}_{split}_idx.npy")).astype(np.int64).reshape(-1, 3)
                 idxs.append(np.concatenate([ix, np.full((len(ix), 1), len(self.nzs))], 1))   # 4번째 열: 어느 파일인지
                 self.nzs.append(np.load(f, mmap_mode="r"))
+                self.paths.append(f)
         self.idx = np.concatenate(idxs)
         self.by_kind = {k: np.where(self.idx[:, 2] == k)[0] for k in np.unique(self.idx[:, 2]).tolist()}
         self.rir = torch.from_numpy(np.load(os.path.join(folder, f"rir_{split}.npy")))          # float16 그대로(메모리 절반)
         print(f"실제 녹음({split}): 잡음 {len(self.idx)}개 {self.idx[:, 1].sum() / SR / 3600:.1f}시간 "
               f"(종류별 개수 { {k: len(v) for k, v in self.by_kind.items()} }), 방 울림 {len(self.rir)}개", flush=True)
+
+    def reopen(self):
+        """mmap을 다시 열어 프로세스 메모리에 쌓인 읽은 부분을 놓음(train.release_cache)"""
+        self.nzs = [np.load(f, mmap_mode="r") for f in self.paths]
 
     def kinds_for(self, cat):
         return [k for k in self.KINDS_FOR.get(cat, []) if len(self.by_kind.get(k, []))]

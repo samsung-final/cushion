@@ -1,6 +1,7 @@
 """실제 녹음 시험(run4, 12/14): 학습에 안 쓴 test 화자 + 실제 잡음·방 울림(prepare_ext.py의 test 몫).
 
-잡음 4종(MUSAN 잡음, MUSAN 음악, 점 잡음, 방 전체 잡음) × 울림(없음, 실제·모의 방 울림) × SNR 0·10dB × 8개(4초) = 128개.
+잡음 3종(MUSAN 잡음, MUSAN 음악, 방 전체 잡음) × 울림(없음, 실제·모의 방 울림) × SNR 0·10dB × 8개(4초) = 96개.
+(RIRS_NOISES 점 잡음은 MUSAN 잡음과 같은 녹음이라 prepare_ext.py에서 뺌)
 울림이 있으면 말소리만 방 울림을 거치고 정답은 직접음+50ms(잡음은 이미 실제 방에서 녹음된 것). 칸마다 SI-SDR 개선.
 세트는 처음 한 번 만들어 DN_DATA/bench/real_test.pt에 저장. 결과는 bench/real.jsonl.
 실행: python -I -X utf8 bench_real.py --name run3 --ckpt <best.pt> [--ext D:/cushion_denoise/data_ext]
@@ -21,7 +22,8 @@ import denoise_stream as ds  # noqa: E402
 import scenes as S  # noqa: E402
 import train as T  # noqa: E402
 
-KINDS = ["MUSAN 잡음", "MUSAN 음악", "점 잡음", "방 전체 잡음"]
+KINDS = ["MUSAN 잡음", "MUSAN 음악", "방 전체 잡음"]
+KIND_IDS = [0, 1, 3]                                  # prepare_ext.py의 종류 번호
 REVS = ["울림 없음", "실제·모의 방 울림"]
 SNRS, N, L = (0, 10), 8, 4 * S.SR
 SETS = os.path.join(T.DN, "bench", "real_test.pt")
@@ -37,7 +39,7 @@ def build(ext_dir):
                 rng = np.random.default_rng(seed)
                 s = torch.from_numpy(bank.speech(rng, N, L))
                 s = s - s.mean(1, keepdim=True)
-                n = torch.from_numpy(ext.noise(rng, N, L, [k]))
+                n = torch.from_numpy(ext.noise(rng, N, L, [KIND_IDS[k]]))
                 tgt = s
                 if v == 1:
                     h, early = ext.rirs(rng, N, 12000, "cpu")

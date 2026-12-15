@@ -61,11 +61,13 @@ class Bank:
     def __init__(self, split, min_snr=35.0, data=None, mmap=False):
         data = data or DATA
         self.sp = np.load(os.path.join(data, f"speech_{split}.npy"), mmap_mode="r" if mmap else None)   # mmap: 메모리에 다 올리지 않고 디스크(SSD)에서 읽음
+        self.sp_path = os.path.join(data, f"speech_{split}.npy") if mmap else None
         idx = np.load(os.path.join(data, f"speech_{split}_idx.npy"))
         keep = idx[:, 3] >= min_snr
         self.utt = idx[keep, :2].astype(np.int64)
         self.uw = self.utt[:, 1] / self.utt[:, 1].sum()
-        self.nz = np.load(os.path.join(data, f"noise_{split}.npy"))
+        self.nz = np.load(os.path.join(data, f"noise_{split}.npy"), mmap_mode="r" if mmap else None)
+        self.nz_path = os.path.join(data, f"noise_{split}.npy") if mmap else None
         self.nidx = np.load(os.path.join(data, f"noise_{split}_idx.npy")).astype(np.int64)
         names = json.load(open(os.path.join(data, f"noise_{split}_names.json"), encoding="utf-8"))
         dem = np.array([n.startswith("demand") for n in names])
@@ -149,6 +151,18 @@ def band(x, lo, hi):
     return torch.fft.irfft(X * m, x.shape[1])
 
 
+def release_cache(bank):
+    """mmap으로 읽은 쪽이 프로세스 메모리에 쌓이지 않게 다시 연다(읽은 내용은 OS 캐시에 남아 느려지지 않음).
+    12/14 run3가 이것 없이 작업 메모리 7GB까지 커져 메모리 부족으로 멈춤."""
+    if getattr(bank, "sp_path", None):
+        bank.sp = np.load(bank.sp_path, mmap_mode="r")
+    if getattr(bank, "nz_path", None):
+        bank.nz = np.load(bank.nz_path, mmap_mode="r")
+    ext = getattr(bank, "ext", None)
+    if ext is not None and hasattr(ext, "reopen"):
+        ext.reopen()
+
+
 def make_batch(bank, rng, g, B, L, dev, snr=None, aug=None):
     """→ noisy, clean [B, L] (GPU). snr를 주면(검증) 잡음 없는 경우를 빼고 그 SNR로.
     aug(run2부터, 없으면 run1과 똑같이 섞음 = 평가 세트가 바뀌지 않음):
@@ -226,6 +240,7 @@ def main():
     ap.add_argument("--name", required=True)
     ap.add_argument("--steps", type=int, default=60000)
     ap.add_argument("--bs", type=int, default=32)
+    ap.add_argument("--accum", type=int, default=1, help="배치를 이만큼 나눠 계산(Windows는 GPU 메모리가 시스템 commit에 잡혀 큰 모델이 메모리 부족으로 멈춤. run4는 2→4→8로 올려 끝까지 돎)")
     ap.add_argument("--sec", type=float, default=4.0)
     ap.add_argument("--lr", type=float, default=1e-3)
     ap.add_argument("--val_every", type=int, default=2000)
@@ -313,29 +328,38 @@ def main():
         else:
             x, s = make_batch(train, rng, g, a.bs, L, dev, aug=aug)
         X, S = ds.stft(x), ds.stft(s)
-        with torch.autocast("cuda", dtype=torch.bfloat16, enabled=a.amp):
-            Y, _ = net(X)
-        loss = spec_loss(Y, S, asym=a.asym)
         opt.zero_grad(set_to_none=True)
-        loss.backward()
+        loss = 0.0
+        for Xc, Sc in zip(X.chunk(a.accum), S.chunk(a.accum)):    # --accum k: 배치를 k번에 나눠 계산(GPU 메모리 1/k, 결과는 같음)
+            with torch.autocast("cuda", dtype=torch.bfloat16, enabled=a.amp):
+                Yc, _ = net(Xc)
+            lc = spec_loss(Yc, Sc, asym=a.asym) * (Xc.shape[0] / X.shape[0])
+            lc.backward()
+            loss = loss + lc.detach()
         gn = torch.nn.utils.clip_grad_norm_(net.parameters(), 3.0)
         if torch.isfinite(gn):
             opt.step()
         sched.step(); step += 1
         run = 0.98 * run + 0.02 * loss.item() if step > 1 else loss.item()
+        if step % 25 == 0:
+            release_cache(train)                                       # 25걸음(약 15초)마다: 쌓이는 양 0.3GB 안팎
         if step % 200 == 0:
-            print(f"{step} loss {run:.5f} lr {sched.get_last_lr()[0]:.2e} {(time.time() - t0) / 200 * 1000:.0f}ms/걸음", flush=True)
+            gm = f" GPU {torch.cuda.memory_allocated() / 2**30:.1f}/{torch.cuda.memory_reserved() / 2**30:.1f}GB" if torch.cuda.is_available() else ""
+            print(f"{step} loss {run:.5f} lr {sched.get_last_lr()[0]:.2e} {(time.time() - t0) / 200 * 1000:.0f}ms/걸음{gm}", flush=True)
             t0 = time.time()
         if step % a.val_every == 0 or step == a.steps:
             net.eval()
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()                               # Windows는 GPU에 잡아 둔 메모리도 시스템 commit에 잡힘(12/14 commit 97%로 멈춤)
             with torch.no_grad():
                 ys, vl = [], 0.0
-                for i in range(0, len(VX), 40):
-                    Y, _ = net(ds.stft(VX[i:i + 40]))
-                    vl += spec_loss(Y, ds.stft(VS[i:i + 40])).item() / (len(VX) // 40)
+                VC = 10                                                # 검증 묶음 크기(40이면 큰 모델에서 GPU 순간 사용이 커져 commit 98%까지)
+                for i in range(0, len(VX), VC):
+                    Y, _ = net(ds.stft(VX[i:i + VC]))
+                    vl += spec_loss(Y, ds.stft(VS[i:i + VC])).item() / (len(VX) // VC)
                     ys.append(ds.istft(Y, VX.shape[1]))
                 imp = si_sdr(torch.cat(ys), VS) - base
-                pys = [ds.istft(net(ds.stft(PX[i:i + 40]))[0], PX.shape[1]) for i in range(0, len(PX), 40)]
+                pys = [ds.istft(net(ds.stft(PX[i:i + VC]))[0], PX.shape[1]) for i in range(0, len(PX), VC)]
                 pm = (si_sdr(torch.cat(pys), PS) - pbase).mean().item()
             per = " ".join(f"{snr}dB:{imp[k * 40:(k + 1) * 40].mean():+.1f}" for k, snr in enumerate((-5, 0, 5, 10, 15, 20)))
             m = imp.mean().item()
@@ -372,6 +396,8 @@ def main():
                 best = m
                 torch.save(sd, os.path.join(out, "best.pt"))
             torch.save({**sd, "opt": opt.state_dict(), "sched": sched.state_dict(), "best": best, "weights": weights}, ck)
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()                               # 검증 때 커진 GPU 예약을 놓음
     print(f"끝: best {'상황 점수' if a.scenes > 0 else 'SI-SDR 개선'} {best:+.2f}dB → {os.path.join(out, 'best.pt')}", flush=True)
 
 
