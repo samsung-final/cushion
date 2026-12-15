@@ -33,6 +33,9 @@
 - set DEVICE=cpu  그래픽카드 대신 CPU로
 - set PORT=7862   포트
 - set BROWSER=경로  열 브라우저 실행 파일 (기본: 크롬, 없으면 기본 브라우저). 예: Aside
+- set STT=1      (CUSHION_ALL=1과 함께) 고객 말을 통화 내내 받아 적어 이 화면 "통화 받아 적기"와 대시보드 상담원 화면 자막으로 보냄.
+                 욕도 그대로 적고, 욕설 필터가 끈 말은 [가림]. 옆에 stt 폴더(stt_stream.py, stt-v1.pt, whisper-large-v3-turbo)가 있어야 함.
+                 stt 폴더 안 whisper-large-v3-turbo(1.6GB)를 읽고 인터넷에서 받지 않음. GPU 메모리를 약 1.2GB 더 씀
 
 [문제가 생기면]
 - "python"을 찾을 수 없음: 파이썬 설치 시 "Add to PATH"를 켰는지 확인
