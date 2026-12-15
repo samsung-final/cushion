@@ -2,6 +2,7 @@
 
 하는 일
   1. 알림: Kafka protection.action → WebSocket(/ws/alerts)으로 화면에 바로 전송(1초 이내 목표)
+     고객 말 자막: call.transcript → 그 상담원 화면에만 전송. 저장하지 않고 관리자 화면에도 보내지 않는다
   2. 상담원 버튼·설정: 신고·변환 설정·"잘못 바뀜"을 agent.report / agent.control / agent.feedback 토픽으로 보냄(DB에 직접 쓰지 않음)
   3. 화면 데이터: PostgreSQL mart_* 뷰만 읽음. 관리자 '확인' 버튼만 protection_actions.status를 바꿈
   4. web/dist(빌드된 React 화면)를 같은 주소로 제공
@@ -42,10 +43,11 @@ class Hub:
     def __init__(self):
         self.clients: dict[WebSocket, Optional[str]] = {}
 
-    async def send_all(self, alert: dict):
+    async def send_all(self, alert: dict, agent_only: bool = False):
+        """agent_only=True(자막)면 그 상담원 화면에만. 관리자 화면(agent_id 없는 연결)에는 안 보낸다."""
         dead = []
         for ws, agent in list(self.clients.items()):
-            if agent and alert.get("agent_id") != agent:
+            if (agent or agent_only) and alert.get("agent_id") != agent:
                 continue
             try:
                 await ws.send_json(alert)
@@ -73,9 +75,9 @@ def first_time(action_id: Optional[str]) -> bool:
 
 
 async def relay_alerts():
-    """protection.action을 읽어 화면으로. 지난 알림은 다시 보내지 않는다(latest부터). Kafka가 없으면 10초마다 다시 시도."""
+    """protection.action·call.transcript를 읽어 화면으로. 지난 것은 다시 보내지 않는다(latest부터). Kafka가 없으면 10초마다 다시 시도."""
     while True:
-        consumer = AIOKafkaConsumer("protection.action", bootstrap_servers=KAFKA, group_id=f"dashboard-{uuid.uuid4().hex[:8]}",
+        consumer = AIOKafkaConsumer("protection.action", "call.transcript", bootstrap_servers=KAFKA, group_id=f"dashboard-{uuid.uuid4().hex[:8]}",
                                     auto_offset_reset="latest", enable_auto_commit=False)
         try:
             await consumer.start()
@@ -98,6 +100,10 @@ async def _relay(consumer):
         try:
             alert = json.loads(msg.value)
         except ValueError:
+            continue
+        if msg.topic == "call.transcript":
+            line = {k: alert.get(k) for k in ("event_type", "event_time", "agent_id", "call_id", "offset_ms", "duration_ms", "text", "abuse")}
+            await hub.send_all(line, agent_only=True)
             continue
         if not first_time(alert.get("action_id")):
             continue
@@ -226,6 +232,18 @@ async def report(agent_id: str, body: ReportIn):
     return await send_event("agent.report", "report", agent_id, body.call_id, source="button", reason=body.reason)
 
 
+class TerminateIn(BaseModel):
+    call_id: str = Field(pattern=CALL_RE)
+
+
+@app.post("/api/agents/{agent_id}/terminate")
+async def terminate(agent_id: str, body: TerminateIn):
+    """경고 후 종료. call.termination을 보내면 Flink가 신고(termination_system)·관리자 알림·휴식 권고로 처리한다.
+    실제로 전화를 끊는 것은 기존 전화 시스템의 몫이다."""
+    await own_call(agent_id, body.call_id)
+    return await send_event("call.termination", "termination", agent_id, body.call_id, run_mode="live")
+
+
 @app.post("/api/agents/{agent_id}/feedback")
 async def feedback(agent_id: str, body: FeedbackIn):
     await own_call(agent_id, body.call_id)
@@ -300,6 +318,20 @@ async def dev_alert(agent_id: str = "agent-001", rule: Literal["exposure_10m", "
              "rule": rule, "kind": kind, "evidence_ms": 72000 if rule.startswith("exposure") else None, "retention_hold": rule == "threat"}
     await hub.send_all(alert)
     return alert
+
+
+@app.post("/api/dev/transcript")
+async def dev_transcript(agent_id: str = "agent-001", text: str = "주문한 물건이 아직도 안 왔어요", abuse: Optional[Literal["profanity", "threat"]] = None):
+    """디자인용 가짜 자막(DASHBOARD_DEV=1일 때만). STT 없이 자막 모양을 볼 수 있다. 지금 통화 번호를 붙여 보낸다."""
+    if not DEV:
+        raise HTTPException(404)
+    m = await me(agent_id)
+    started = m.get("call_started_at")
+    offset = int((datetime.now(timezone.utc) - started).total_seconds() * 1000) if started else 0
+    line = {"event_type": "transcript", "event_time": now_iso(), "agent_id": agent_id, "call_id": m.get("call_id"),
+            "offset_ms": max(0, offset - 1500), "duration_ms": 1500, "text": text[:500], "abuse": abuse}
+    await hub.send_all(line, agent_only=True)
+    return line
 
 
 def flink_state() -> str:

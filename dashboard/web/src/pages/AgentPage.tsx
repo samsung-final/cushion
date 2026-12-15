@@ -1,18 +1,21 @@
 import {
-  Accordion, Alert as MAlert, Box, Button, Group, Menu, Progress, SegmentedControl, Select, Slider, Text,
+  Accordion, Alert as MAlert, Box, Button, Group, Menu, Progress, SegmentedControl, Select, Slider, Text, Textarea,
 } from "@mantine/core";
 import { notifications } from "@mantine/notifications";
 import { useEffect, useRef, useState } from "react";
 import {
   Alert, angerLevel, api, elapsed, EXPOSURE_10M_MS, EXPOSURE_DAY_MS, KIND_LABEL, Me, min, RULE_LABEL, sec, STATE_LABEL, STATUS,
-  subscribeAlerts, VOICES,
+  subscribeAlerts, Transcript, VOICES,
 } from "../api";
 import { useNow } from "../hooks/useNow";
 
 // 상담원 화면.
 // 상담원은 하루 종일 기존 상담 프로그램(CRM)을 보며 일하므로, 쿠션은 화면 오른쪽에 붙는 좁은 패널로 둔다.
+// 고객 말 자막만은 상담원이 읽으며 기록하는 곳(CRM 가운데 '통화 내용')에 둔다.
 // 통화 중에 보는 화면이라 숫자보다 상태(말·색·표시)를 먼저 보이고, 손이 가는 버튼은 신고·변환 두 개만 크게 둔다.
 // 알림은 통화를 끊는 팝업 대신 패널 위쪽 띠로 보이고, 상담원이 닫을 때까지 남는다.
+// 고객 말 자막(STT)은 지금 통화 것만 이 화면 메모리에 두고 저장하지 않는다. 욕설도 가리지 않고 그대로 보이며,
+// 욕설·협박이 걸린 말에는 바로 신고·경고 후 종료를 누를 수 있게 하고, 필터가 잘못 가렸으면 "욕설 아님"으로 남긴다(agent.feedback).
 
 type Mode = "auto" | "always" | "off";
 type Form = { conversion_enabled: boolean; auto_mode: boolean; strength: number; voice_id: string };
@@ -33,6 +36,9 @@ export default function AgentPage() {
   const [form, setForm] = useState<Form | null>(null);
   const [alerts, setAlerts] = useState<Alert[]>([]);
   const loadedFor = useRef<string | null>(null);
+  const [lines, setLines] = useState<Transcript[]>([]);
+  const callRef = useRef<string | null>(null);
+  const scriptBox = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     api.agents().then((a) => setAgents(a.map((x) => ({ value: x.agent_id, label: `${x.display_name} (${x.agent_id})` }))));
@@ -66,7 +72,24 @@ export default function AgentPage() {
     };
   }, [agentId]);
 
-  useEffect(() => subscribeAlerts((a) => setAlerts((xs) => [a, ...xs.filter((x) => x.action_id !== a.action_id)].slice(0, 3)), agentId), [agentId]);
+  useEffect(() => subscribeAlerts(
+    (a) => setAlerts((xs) => [a, ...xs.filter((x) => x.action_id !== a.action_id)].slice(0, 3)),
+    agentId,
+    (t) => { if (t.call_id && t.call_id === callRef.current) setLines((xs) => [...xs, t].slice(-50)); },
+  ), [agentId]);
+
+  // 통화가 바뀌거나 끝나면 자막을 비운다(저장하지 않음)
+  useEffect(() => {
+    const c = me?.state === "in_call" ? me.call_id : null;
+    if (callRef.current !== c) {
+      callRef.current = c;
+      setLines([]);
+    }
+  }, [me?.state, me?.call_id]);
+
+  useEffect(() => {
+    scriptBox.current?.scrollTo({ top: scriptBox.current.scrollHeight });
+  }, [lines]);
 
   const save = async (next: Form) => {
     setForm(next);
@@ -93,14 +116,77 @@ export default function AgentPage() {
   const stateColor = inCall ? STATUS.good : me?.state === "resting" ? STATUS.warning : STATUS.idle;
 
   const stateLabel = STATE_LABEL[me?.state ?? "idle"] ?? me?.state;
+  const report = (reason: string, label: string) => send(() => api.report(agentId, { call_id: me!.call_id!, reason }),
+    { color: "red", title: `신고했습니다: ${label}`, message: "관리자에게 전달했습니다. 통화가 끝나면 쉬어 주세요." });
+  const terminate = () => send(() => api.terminate(agentId, { call_id: me!.call_id! }),
+    { color: "red", title: "경고 후 종료를 요청했습니다", message: "경고 안내 뒤 통화가 끊깁니다. 관리자에게도 전달했습니다." });
 
   return (
     <div style={{ display: "flex", gap: 12, height: "calc(100vh - 68px)" }}>
-      {/* 기존 상담 프로그램 자리(쿠션이 만드는 화면이 아님) */}
-      <Box className="panel" visibleFrom="md" style={{ flex: 1, display: "flex", alignItems: "center", justifyContent: "center", borderStyle: "dashed", background: "transparent" }}>
-        <Text c="dimmed" size="sm" ta="center" maw={360}>
-          회사가 쓰던 상담 프로그램(CRM)이 이 자리에 그대로 열립니다.<br />쿠션은 오른쪽 패널만 더합니다.
-        </Text>
+      {/* 기존 상담 프로그램(CRM) 자리. 시연용으로 흔한 CRM 상담 화면 모양을 흉내 냄(고객 정보·이력은 가짜 고정값).
+          쿠션이 더하는 것은 가운데 "통화 내용" 자막뿐이고, 나머지는 회사가 쓰던 화면이 그대로 들어온다는 뜻 */}
+      <Box visibleFrom="md" className="crm" style={{ flex: 1, minWidth: 0 }}>
+        <div className="crm-bar">
+          <b>상담 접수</b>
+          <span className="crm-field"><small>고객</small>홍길동</span>
+          <span className="crm-field"><small>연락처</small>010-****-5821</span>
+          <span className="crm-field"><small>등급</small>일반</span>
+          <span className="crm-field"><small>문의 유형</small>배송 지연</span>
+          <span className="crm-field" style={{ marginLeft: "auto" }}><small>접수 번호</small><span className="num">{inCall ? me!.call_id : "-"}</span></span>
+        </div>
+        <div className="crm-body">
+          <section className="panel crm-col">
+            <div className="panel-head">고객 정보</div>
+            <dl className="rows">
+              <dt>이름</dt><dd>홍길동</dd>
+              <dt>가입일</dt><dd className="num">2021-03-14</dd>
+              <dt>주소</dt><dd>서울시 ○○구 ○○로 12</dd>
+              <dt>최근 주문</dt><dd>무선 청소기 외 1건</dd>
+            </dl>
+            <div className="panel-head">최근 문의 이력</div>
+            <table className="qtable">
+              <thead><tr><th>날짜</th><th>유형</th><th>결과</th></tr></thead>
+              <tbody>
+                <tr><td className="num">12-10</td><td>배송 문의</td><td>안내 완료</td></tr>
+                <tr><td className="num">11-28</td><td>교환 요청</td><td>처리 완료</td></tr>
+                <tr><td className="num">10-02</td><td>결제 오류</td><td>환불</td></tr>
+              </tbody>
+            </table>
+          </section>
+
+          <section className="panel crm-col crm-main">
+            <div className="panel-head">통화 내용 <small>쿠션 자막, 저장 안 함</small></div>
+        <div ref={scriptBox} className="script crm-script" aria-label="고객 말 자막">
+                {!inCall ? <p className="script-empty">통화 중에 고객 말이 여기에 적힙니다.</p>
+                  : lines.length === 0 ? <p className="script-empty">고객이 말하면 받아 적습니다.</p>
+                  : lines.map((l, i) => (
+                    <div key={`${l.event_time}-${i}`} className="script-line" data-abuse={l.abuse ?? undefined}>
+                      <span className="num script-time">{mmss(l.offset_ms)}</span>
+                      <div style={{ minWidth: 0 }}>
+                        {l.abuse && <b className="script-tag">{l.abuse === "threat" ? "협박" : "욕설"}</b>}
+                        {l.text}
+                        {l.abuse && (
+                          <div style={{ display: "flex", gap: 4, marginTop: 4 }}>
+                            <Button size="compact-xs" color="red" variant="light"
+                              onClick={() => l.abuse === "threat" ? report("threat", "협박") : report("abuse", "폭언·욕설")}>신고</Button>
+                            <Button size="compact-xs" color="red" variant="subtle" onClick={terminate}>경고 후 종료</Button>
+                            <Button size="compact-xs" variant="subtle" color="gray" style={{ marginLeft: "auto" }}
+                              onClick={() => send(() => api.feedback(agentId, { call_id: me!.call_id!, target: l.abuse === "threat" ? "threat_alert" : "mute", segment_seq: Math.floor(l.offset_ms / 240) }),
+                                { title: l.abuse === "threat" ? "잘못된 협박 알림으로 기록했습니다" : "잘못 가린 말로 기록했습니다", message: "욕설 필터를 고칠 때 씁니다." })}>
+                              {l.abuse === "threat" ? "협박 아님" : "욕설 아님"}</Button>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+              </div>
+            <div className="panel-head">상담 기록</div>
+            <div style={{ padding: 12, display: "grid", gap: 8 }}>
+              <Select size="xs" label="처리 유형" data={["안내 완료", "교환·반품 접수", "환불 접수", "담당 부서 이관", "통화 종료(폭언)"]} placeholder="고르세요" />
+              <Textarea size="xs" label="메모" autosize minRows={3} placeholder="상담 내용을 적습니다(시연용, 저장 안 됨)" />
+            </div>
+          </section>
+        </div>
       </Box>
 
       {/* 쿠션 패널 */}
@@ -171,9 +257,17 @@ export default function AgentPage() {
               <Menu.Dropdown>
                 <Menu.Label>사유를 고르면 관리자에게 바로 전달됩니다</Menu.Label>
                 {REASONS.map((r) => (
-                  <Menu.Item key={r.value} onClick={() => send(() => api.report(agentId, { call_id: me!.call_id!, reason: r.value }),
-                    { color: "red", title: `신고했습니다: ${r.label}`, message: "관리자에게 전달했습니다. 통화가 끝나면 쉬어 주세요." })}>{r.label}</Menu.Item>
+                  <Menu.Item key={r.value} onClick={() => report(r.value, r.label)}>{r.label}</Menu.Item>
                 ))}
+              </Menu.Dropdown>
+            </Menu>
+            <Menu position="bottom" width="target" withinPortal>
+              <Menu.Target>
+                <Button color="red" variant="outline" size="sm" fullWidth disabled={!inCall}>경고 후 통화 종료</Button>
+              </Menu.Target>
+              <Menu.Dropdown>
+                <Menu.Label>고객에게 경고 안내를 한 뒤 통화를 끊습니다</Menu.Label>
+                <Menu.Item color="red" onClick={terminate}>경고하고 종료</Menu.Item>
               </Menu.Dropdown>
             </Menu>
             <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12 }}>
@@ -219,6 +313,12 @@ export default function AgentPage() {
       </aside>
     </div>
   );
+}
+
+// 통화 시작부터 m:ss
+function mmss(ms: number): string {
+  const s = Math.floor(ms / 1000);
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
 
 // 기준 대비 진행 막대: 기준의 70%부터 주의색, 넘으면 위험색(색과 글자를 같이 보임)

@@ -7,13 +7,13 @@
 | 상담원 화면 · 관리자 상황판 | http://localhost:5173 (개발) / :8000 (빌드본) | React + Vite + Mantine (`web/`) | 백엔드 `api/` |
 | 관리자 분석 화면 | http://localhost:3000 | Grafana (`grafana/`) | PostgreSQL `mart_*` 뷰 |
 
-- **백엔드 `api/main.py` (FastAPI):** 알림(`protection.action` 토픽)을 WebSocket으로 화면에 바로 보냄(1초 이내 목표), 상담원 버튼·설정을 Kafka 토픽으로 보냄(DB에 직접 쓰지 않음), `mart_*` 뷰를 읽어 화면에 줌, 관리자 "확인·완료" 버튼, 하루 분석 뷰 5분마다 새로 고침.
+- **백엔드 `api/main.py` (FastAPI):** 알림(`protection.action` 토픽)을 WebSocket으로 화면에 바로 보냄(1초 이내 목표), 고객 말 자막(`call.transcript`)은 그 상담원 화면에만 보냄(저장 안 함, 관리자 화면 제외), 상담원 버튼·설정을 Kafka 토픽으로 보냄(DB에 직접 쓰지 않음), `mart_*` 뷰를 읽어 화면에 줌, 관리자 "확인·완료" 버튼, 하루 분석 뷰 5분마다 새로 고침.
 - 화면은 테이블이 아니라 **`mart_*` 뷰만** 읽는다. 뷰 설명은 `../docs/db_erd.md`, 이벤트 형식은 `../contracts/events.md`.
 
 ## 화면 구성 원칙 (12/14 갱신)
 
 - **상담원 화면 = 오른쪽 패널(360px).** 상담원은 하루 종일 기존 상담 프로그램(CRM)을 보므로 쿠션은 옆에 붙는 패널만 더한다. 왼쪽 회색 영역은 CRM 자리 표시(가짜 고객 정보를 그리지 않음).
-  - 위에서부터: 어두운 머리 줄(상태·통화 시간) → "지금 통화" 이름-값 줄(듣는 소리, 고객 감정 3단계) → 변환 방식 한 줄(화날 때만·항상·끄기) → 신고(사유 고르면 바로 전송) → 오늘 노출과 기준 막대(10분 60초, 하루 30분)
+  - 위에서부터: 어두운 머리 줄(상태·통화 시간) → "지금 통화" 이름-값 줄(듣는 소리, 고객 감정 3단계) → 고객 말 자막(STT, 지금 통화만·저장 안 함. 욕설·협박이 걸린 말은 가리지 않고 빨간 줄로 보이며 신고·경고 후 종료·"욕설 아님"(잘못 묵음 기록) 버튼) → 변환 방식 한 줄(화날 때만·항상·끄기) → 신고(사유 고르면 바로 전송) → 경고 후 통화 종료(`call.termination` 전송, 실제 끊기는 기존 전화 시스템) → 오늘 노출과 기준 막대(10분 60초, 하루 30분)
   - 알림은 통화를 가리는 팝업 대신 패널 위쪽 띠로, 상담원이 닫을 때까지 남김(협박은 빨간 띠, 나머지는 옅은 주황 띠)
 - **관리자 화면 = 상황판.** 벽 화면·두 번째 모니터용. **스크롤 없이 화면 높이에 꽉 맞춤**(넘치는 목록만 안에서 스크롤, 1100px 미만은 세로로 쌓임).
   - 맨 위: 상태 한 줄(통화 중, 대기·휴식, 변환 사용, 위험, 주의, 처리할 조치, 오늘 노출 합계, 오늘 통화, 시계)
@@ -58,6 +58,8 @@ npm run dev
 
 - Kafka 없이 띄우면 화면은 다 보이고, 상담원 버튼(신고·설정)만 503이 난다.
 - **가짜 알림으로 알림 띠·토스트 보기** (`DASHBOARD_DEV=1`일 때만): `curl -X POST "localhost:8000/api/dev/alert?agent_id=agent-001&rule=threat"` (rule: `exposure_10m`, `exposure_daily`, `report`, `termination`, `threat`)
+- **가짜 자막 보기** (`DASHBOARD_DEV=1`, 그 상담원이 통화 중일 때): `curl -X POST "localhost:8000/api/dev/transcript?agent_id=agent-001&text=배송이%20늦어요&abuse=profanity"` (abuse 생략 = 보통 말, `profanity`, `threat`)
+- 기존 Kafka에는 자막 토픽을 한 번 만든다: `docker exec cushion-kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --create --if-not-exists --topic call.transcript --partitions 3 --config retention.ms=86400000`
 - Grafana 편집 로그인: `admin` / `cushion_dev` (보기는 로그인 없이).
 
 ## 전체 실행 (알림까지 실시간)
