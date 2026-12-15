@@ -31,6 +31,19 @@ Denoiser(atten_db=15)        # 잡음을 최대 15dB까지만 줄임(기본 제�
 엔진(`engine/stream_gpu/server.py`)에서는 `DENOISE=1`로 켭니다(기본 끔). 세부 설정은 server.py만 환경 변수로 읽어 인자로 넘깁니다:
 `DN_ATTEN`(→ `atten_db`), `DN_PT`(→ `path`, 다른 버전 가중치를 시험할 때). 출력이 늦는 샘플 수는 `Denoiser.HOP`(256 = 16ms)입니다.
 
+## 엔진 전달 (쿠션 엔진 모델 전달 규칙)
+
+| 항목 | 값 |
+|---|---|
+| 버전 | `denoise-v3` (run3 28,000걸음) |
+| 가중치 | `data/models/denoise/denoise-v3.pt` 5.6MB, sha256 `d461c7ffcb7251b6ee8149db32dc50e3fa6579a40a7b1e650969886874ff84b5` (git에 없음, 팀 안에서 zip으로) |
+| 입력 → 출력 | numpy float32, 16kHz 모노 3,840샘플(0.24초) → 같은 길이 float32. 256샘플(16ms) 늦음 = `Denoiser.HOP` |
+| 켜기 | `DENOISE=1`(안 주면 기존 동작 그대로). 세부 `DN_ATTEN`, `DN_PT`는 server.py만 읽어 인자로 넘김 |
+| 처리 시간 (RTX 3050, 조각 하나, 1,000번) | GPU 평균 1.98ms · 상위 5% 2.77ms / CPU 평균 5.4ms · 상위 5% 5.9ms (`train/bench_engine.py`) |
+| GPU 메모리 | +0.02GB |
+| 성능 (SI-SDR 개선) | 합성 시험 +7.45dB·ESTOI 0.807(`bench.py`), 상황별 시험표 648개 +6.28dB(`bench_scenes.py`), 실제 녹음 잡음 96개 +5.97dB(`bench_real.py`). 모두 학습에 안 쓴 Zeroth 화자 10명·시험 잡음 |
+| 시험 방법 | `python -I -X utf8 models/denoise/denoise_stream.py --pt data/models/denoise/denoise-v3.pt --out out 녹음.wav` → `out/녹음_dn.wav` |
+
 ## 엔진 안 위치: 욕설 필터 앞에 두지 않음
 
 ```
@@ -52,7 +65,7 @@ Denoiser(atten_db=15)        # 잡음을 최대 15dB까지만 줄임(기본 제�
 ## 구조와 속도
 
 - STFT(32ms 창, 16ms 간격) → 합성곱 4층 → GRU 2층 → 합성곱 4층 → 복소 마스크(크기 1 이하) → 역 STFT. 파라미터 139만 개
-- 출력 지연 16ms. 0.24초 조각 처리: RTX 3050 1.8~2.0ms, 노트북 CPU 4.8~6.0ms
+- 출력 지연 16ms. 0.24초 조각 처리(서버와 같은 `push`, RTX 3050 노트북): GPU 평균 1.98ms·상위 5% 2.77ms, CPU 평균 5.4ms·상위 5% 5.9ms
 - 시연 서버 조각 처리 중앙값: 약 109ms → 118ms(잡음 제거 켬)
 
 ## 결과 (학습에 안 쓴 화자 10명·잡음)
