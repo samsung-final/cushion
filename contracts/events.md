@@ -7,7 +7,7 @@
 
 - JSON 한 줄 = 이벤트 하나. Kafka 메시지 키는 `call_id`(통화 밖 설정 변경은 `agent_id`).
 - 시각은 **UTC, ISO 8601, 밀리초, `Z`로 끝남**: `2026-12-12T03:15:20.250Z`
-- 음성·글자(받아 적기)·고객 정보는 넣지 않는다.
+- 음성·글자(받아 적기)·고객 정보는 넣지 않는다. **예외는 `call.transcript` 하나**: 상담원 화면에 띄우기만 하는 토픽이라 하루만 보관하고, Flink·DB·클라우드는 읽지 않는다.
 
 | 공통 필드 | 형식 | 설명 |
 |---|---|---|
@@ -29,7 +29,8 @@
 | `call.lifecycle` | `call_start`, `call_end` | 엔진 | 통화당 2건 |
 | `call.anger` | `anger_score` | 엔진 | 조각마다(0.24초) |
 | `call.abuse` | `abuse` | 엔진(욕설 필터) | 묵음·협박 감지 때 |
-| `call.termination` | `termination` | 기존 종료 시스템 | 경고 후 종료 때 |
+| `call.transcript` | `transcript` | 엔진(STT) | 고객 말 한 마디마다 |
+| `call.termination` | `termination` | 기존 종료 시스템, 상담원 화면 | 경고 후 종료 때 |
 | `agent.report` | `report` | 상담원 화면 | 신고 버튼 |
 | `agent.feedback` | `feedback` | 상담원 화면 | "잘못 바뀜/잘못 묵음" 버튼 |
 | `agent.control` | `control` | 상담원 화면 | 설정을 바꿀 때 |
@@ -74,9 +75,20 @@
 | `keyword_id` | 정수 \| null | `kws_keywords`의 번호. 지금 필터는 낱말을 알려 주지 않아 `null` |
 | `score` | 실수 | 필터 점수(욕설: 합친 점수, 협박: CTC 점수) |
 
+### call.transcript
+
+받아 적은 고객 말 한 마디(STT). **상담원 화면 실시간 표시 전용**: 대시보드 백엔드가 그 상담원 화면에만 보내고 어디에도 저장하지 않는다. 관리자 화면에는 안 보인다. 토픽 보관은 하루. 욕설을 가리지 않고 그대로 보여 주며, 상담원이 보고 신고하거나 경고 후 종료한다.
+
+| 필드 | 형식 | 설명 |
+|---|---|---|
+| `offset_ms` | 정수 ≥ 0 | 말이 시작된 때(통화 시작부터) |
+| `duration_ms` | 정수 ≥ 0 | 말 길이 |
+| `text` | 문자열, 1~500자 | 받아 적은 글 |
+| `abuse` | `profanity` \| `threat` \| null | 이 말 구간에 욕설 필터가 묵음·협박 알림을 낸 적이 있으면 그 종류(둘 다면 `threat`) |
+
 ### call.termination
 
-추가 필드 없음. 같은 `call_id`의 `call_end`(`warned_termination`)와 별개로 온다.
+추가 필드 없음. 엔진·기존 종료 시스템 외에 상담원 화면의 "경고 후 종료" 버튼도 보낸다(실제 통화 끊기는 기존 전화 시스템이 한다). 같은 `call_id`의 `call_end`(`warned_termination`)와 별개로 온다.
 
 ### agent.report
 
