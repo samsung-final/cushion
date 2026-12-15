@@ -26,6 +26,7 @@ KAFKA_BOOTSTRAP=localhost:9092 python3 ../engine/sim/call_simulator.py --agents 
 - 가상 통화 생성기 강도: 기본 `--intensity normal`(평상시, 상황판 대부분 초록·가끔 노랑·빨강은 많아야 1자리), `--intensity high`(예전 강도, 거의 전부 빨강, 부하·알림 시험용). 시연에서 한 사람만 위험하게 보이려면 `--hot agent-00N`
 - 실제 엔진을 한 상담원(예: agent-001)으로 돌리면서 나머지 좌석을 채울 때는 `--skip agent-001`(그 상담원의 설정·통화를 생성기가 덮어쓰지 않게)
 - 통화별 조각 집계 `call_stats`(변환 적용 시간·처리 지연, Databricks 모델 지표용): 기존 DB는 `db/migrations/004_call_stats.sql` 실행 후 `bash flink/resubmit.sh`
+- 상담원 설정의 잡음 제거 켜기·끄기(`agent_settings.denoise_enabled`): 기존 DB는 `db/migrations/005_denoise_setting.sql` 실행 후 `bash flink/resubmit.sh`
 - 10분 노출은 마지막 조각이 10분보다 오래되면 0으로 보인다(통화가 끝난 뒤 빨강이 남지 않게). 기존 DB는 `db/migrations/003_stale_exposure.sql` 한 번 실행
 - **Flink 작업이 도는 중에 `seed_fake.py`(기존 기록을 지우고 새로 넣음)를 실행하지 않는다.** 작업은 멈추지 않지만, Flink가 들고 있던 지운 통화의 이벤트가 `dead_letters`에 쌓인다.
 - **작업 다시 띄우기:** `bash flink/resubmit.sh` — 작업 취소 후 **멈춘 자리부터 이어서** 읽는다(마지막 체크포인트 위치, 10초마다 기록). 멈춰 있던 동안의 이벤트도 모두 DB에 들어간다. 진행 중이던 시간 창(현재 1분 노출, 최근 10분 합계)만 새로 센다.

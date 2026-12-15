@@ -1,7 +1,8 @@
-# 토픽 이름  파티션  보관(ms, 7일)   형식: contracts/events.md
+# 토픽 이름  파티션  보관(ms, 7일. call.transcript만 1일: 받아 적은 글은 화면 표시용)   형식: contracts/events.md
 call.lifecycle     3  604800000
 call.anger         3  604800000
 call.abuse         3  604800000
+call.transcript    3  86400000
 call.termination   3  604800000
 agent.report       3  604800000
 agent.feedback     3  604800000

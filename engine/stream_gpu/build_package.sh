@@ -13,6 +13,16 @@ mkdir -p "$O/denoise"; cp "$ROOT/models/denoise/denoise_stream.py" "$O/denoise/"
 DNV=denoise-v3   # 잡음 제거 버전(denoise_stream.py의 Denoiser.WEIGHTS와 같게). 가중치(5.6MB)는 git에 없고 팀 안에서 zip으로 받음
 DNW=${DN_WEIGHTS:-$ROOT/data/models/denoise/$DNV.pt}
 if [ -f "$DNW" ]; then cp "$DNW" "$O/denoise/$DNV.pt"; else echo "알림: 잡음 제거 가중치 $DNW 가 없어 묶음에서 DENOISE=1을 쓸 수 없음"; fi
+mkdir -p "$O/stt"; cp "$ROOT/models/stt/stt_stream.py" "$ROOT/models/stt/requirements-extra.txt" "$O/stt/"   # 통화 받아 적기(STT=1일 때만 씀)
+STV=stt-v1   # 받아 적기 버전(stt_stream.py의 SttStream.WEIGHTS와 같게). 가중치(106MB)는 git에 없고 팀 안에서 zip으로 받음
+STW=${STT_WEIGHTS:-$ROOT/data/models/stt/$STV.pt}
+if [ -f "$STW" ]; then cp "$STW" "$O/stt/$STV.pt"; else echo "알림: 받아 적기 가중치 $STW 가 없어 STT=1이면 원래 Whisper로 받아 적음"; fi
+WSP=$ROOT/data/models/stt/whisper-large-v3-turbo   # 원래 Whisper(1.6GB): 시연 PC가 켤 때 인터넷에서 받지 않게 묶음에 넣음. 없으면 여기서 한 번 받음
+if [ ! -f "$WSP/model.safetensors" ]; then
+  python3 -c "import sys; from huggingface_hub import snapshot_download as d; d('openai/whisper-large-v3-turbo', local_dir=sys.argv[1], allow_patterns=['*.json', '*.txt', 'model.safetensors'])" "$WSP" \
+    || echo "알림: Whisper를 받지 못해 묶음에서 STT=1을 쓸 수 없음(pip install huggingface_hub 후 다시)"
+fi
+if [ -f "$WSP/model.safetensors" ]; then cp -r "$WSP" "$O/stt/"; fi
 python3 - "$ROOT/models/evc/demo_stream.py" "$O/page.html" <<'PY'
 import ast, sys
 src = open(sys.argv[1], encoding="utf-8").read()

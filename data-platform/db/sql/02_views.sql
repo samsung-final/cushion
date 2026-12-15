@@ -101,7 +101,8 @@ SELECT a.agent_id, a.display_name,
          WHERE p.agent_id = a.agent_id AND p.status = 'open' AND p.kind IN ('rest', 'task_switch'))::int AS open_rest_actions,
        s.updated_at,
        CASE WHEN c.ended_at IS NULL THEN c.started_at END AS call_started_at,
-       (SELECT count(*) FROM calls x WHERE x.agent_id = a.agent_id AND x.started_at >= (date_trunc('day', now() AT TIME ZONE 'Asia/Seoul') AT TIME ZONE 'Asia/Seoul'))::int AS calls_today
+       (SELECT count(*) FROM calls x WHERE x.agent_id = a.agent_id AND x.started_at >= (date_trunc('day', now() AT TIME ZONE 'Asia/Seoul') AT TIME ZONE 'Asia/Seoul'))::int AS calls_today,
+       coalesce(st.denoise_enabled, true) AS denoise_enabled
 FROM agents a
 LEFT JOIN agent_status_live s USING (agent_id)
 LEFT JOIN calls c ON c.call_id = s.call_id

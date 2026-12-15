@@ -8,6 +8,9 @@ evc/demo_stream.py와 같은 계산(그 파일에서 모델·화면만 떼어 �
 환경 변수: DEVICE(cuda/cpu, 기본 자동), CTX_SEC(WavLM 앞쪽 문맥, 기본 GPU 3초·CPU 1초), PORT(기본 7862)
 통합 시연: CUSHION_ALL=1이면 감정 판별기(models/judge3_full.pt)와 옆 filter/ 폴더의 욕설 필터를 같은 조각에 함께 돌린다
   (분노면 자동으로 변환 켜기, 욕설 조각 묵음). KWS_RATE(욕설 문턱, 기본 1), JUDGE_EARLY·JUDGE_BASE(분노 기준, 기본 0.7·0.4), JUDGE_RMS(말로 볼 최소 음량, 기본 0.01)
+통화 받아 적기(통합 시연에서만): STT=1이면 옆 stt/ 폴더(models/stt)로 고객 말을 덩어리마다 받아 적어, 화면(X-Ctx)과
+  이벤트(call.transcript, KAFKA_BOOTSTRAP이 있을 때)로 보낸다. 욕도 그대로 적고 욕설 필터가 끈 말은 abuse="profanity".
+  STT_PT(미세조정 가중치, 기본 stt/stt-v1.pt), STT_MODEL(원래 Whisper 폴더, 기본 stt/whisper-large-v3-turbo). 인터넷에서 받지 않는다.
 이벤트 보내기(통합 시연에서만): KAFKA_BOOTSTRAP(예: localhost:9092)이 있으면 조각마다 contracts/events.md 형식으로 Kafka에 보낸다.
   AGENT_ID(기본 agent-001)로 상담원을 정한다. 세션 하나 = 통화 하나(/start에서 시작, /end 또는 10분 무응답이면 종료).
 잡음 제거: DENOISE=1이면 옆 denoise/ 폴더(models/denoise)의 잡음 제거를 듣는 사람 쪽 소리(변환·그대로 내보내기)에만 쓴다
@@ -17,8 +20,10 @@ evc/demo_stream.py와 같은 계산(그 파일에서 모델·화면만 떼어 �
   변환 방식(화날 때만·항상·끄기)·세기·목소리를 이 화면의 버튼보다 우선해 쓴다. 대시보드에서 한 번도 안 바꿨으면 이 화면 버튼대로.
   끄려면 FOLLOW_DASHBOARD=0. "화날 때만"은 감정 판별기가 있어야 하므로(CUSHION_ALL=1) 없으면 "항상"으로 돈다.
 """
+import contextlib
 import json
 import os
+from urllib.parse import quote
 import sys
 import threading
 import time
@@ -100,6 +105,12 @@ if ALL:
     J_RMS = float(os.environ.get("JUDGE_RMS", 0.01))          # 이보다 조용한 조각에서는 판단하지 않음
     RAMP = np.linspace(1, 0, 80, dtype=np.float32)            # 묵음 앞뒤 5ms 페이드
     print(f"통합 시연: 감정 판별기 + 욕설 필터(문턱 rate={os.environ.get('KWS_RATE', 1)}) 켜짐", flush=True)
+STT = None
+if ALL and os.environ.get("STT") == "1":
+    sys.path[:0] = [os.path.join(HERE, "stt"), os.path.join(HERE, "..", "..", "models", "stt")]   # 묶음: 옆 stt/, 저장소: models/stt
+    import stt_stream
+    STT = stt_stream.SttStream(device=DEVICE, path=os.environ.get("STT_PT"), model_dir=os.environ.get("STT_MODEL"))
+    print(f"통화 받아 적기 켜짐: Whisper turbo + {STT.weights or '미세조정 없음(원래 Whisper)'}", flush=True)
 EMIT, AGENT_ID = None, os.environ.get("AGENT_ID", "agent-001")
 if ALL and os.environ.get("KAFKA_BOOTSTRAP"):
     sys.path[:0] = [HERE, os.path.join(HERE, "..")]   # 묶음에서는 옆 events.py, 저장소에서는 engine/events.py
@@ -150,11 +161,11 @@ def follow_dashboard():
         if t < last_t:
             continue
         last_t = t
-        new = {k: e[k] for k in ("conversion_enabled", "auto_mode", "strength", "voice_id") if k in e}
+        new = {k: e[k] for k in ("conversion_enabled", "auto_mode", "strength", "voice_id", "denoise_enabled") if k in e}
         if new != REMOTE:
             REMOTE = new
             if caught_up:
-                print(f"대시보드 설정 받음: {remote_mode(new)} 세기 {new.get('strength')} 목소리 {new.get('voice_id')}", flush=True)
+                print(f"대시보드 설정 받음: {remote_mode(new)} 세기 {new.get('strength')} 목소리 {new.get('voice_id')} 잡음 제거 {new.get('denoise_enabled', True)}", flush=True)
 
 
 def remote_mode(r):
@@ -222,6 +233,7 @@ class Stream:
         if ALL:
             self.call, self.jraw, self.k = KWS.new_call(), np.zeros(0, np.float32), 0
             self.bsum, self.bn, self.hold, self.muted, self.info = torch.zeros(1024, device=DEVICE), 0, 0, False, {}
+            self.stt, self.texts = (STT.new_call() if STT is not None else None), []   # texts: 아직 화면·이벤트로 안 보낸 받아 적기
         self.dn = DN.new_call() if DN else None                     # 통화마다 잡음 제거 상태(지난 샘플·GRU 상태)
         self.ev = None
         if EMIT is not None and emit:
@@ -259,6 +271,8 @@ class Stream:
                 self.bsum += emb; self.bn += 1
             info = dict(p=p, p1=p1, thr=thr, mode=mode)
         self.info = dict(info, mute=r["mute"], kws=r["score"], conv=self.hold > 0)
+        if self.stt is not None:                                      # 받아 적기는 원래 소리로(욕설 필터가 끈 조각인지만 같이 넘김)
+            self.texts += self.stt.push(chunk, r["mute"], r.get("threat", False))["texts"]
         return self.info
 
     def step(self, chunk, voice, alpha, match_mean, enabled, auto=False):
@@ -332,11 +346,17 @@ class Handler(BaseHTTPRequestHandler):
                 self._send(400, b"bad request", "text/plain"); return
             voice, alpha, on, auto, remote = controls(self.headers)
             t0 = time.perf_counter()
-            with LOCK:
+            with LOCK, (STT.busy() if STT is not None else contextlib.nullcontext()):   # 받아 적기는 이 조각이 끝날 때까지 쉼
                 y = SESSIONS[sid].step(chunk, voice, alpha, self.headers.get("X-Mean", "1") == "1", on, auto)
             ms = (time.perf_counter() - t0) * 1000
             if SESSIONS[sid].ev is not None:
                 SESSIONS[sid].emit(on or auto, alpha, ms)
+            texts = SESSIONS[sid].texts if ALL else []
+            if texts:
+                SESSIONS[sid].texts = []
+                if SESSIONS[sid].ev is not None:
+                    for j in texts:
+                        SESSIONS[sid].ev.transcript(datetime.now(timezone.utc), j["text"], j["offset_ms"], j["duration_ms"], j["abuse"])
             extra = {"X-Ms": f"{ms:.0f}"}
             if remote:                                               # 화면이 버튼을 대시보드 설정에 맞춰 보여 주게
                 extra.update({"X-Remote": remote, "X-Remote-Alpha": f"{alpha:.2f}",
@@ -345,6 +365,9 @@ class Handler(BaseHTTPRequestHandler):
                 st = SESSIONS[sid].info
                 extra.update({"X-Anger": f"{st.get('p', -1):.3f}", "X-Thr": f"{st.get('thr', J_EARLY):.2f}", "X-Mode": st.get("mode", "wait"),
                               "X-Conv": "1" if st["conv"] else "0", "X-Mute": "1" if st["mute"] else "0"})
+            if texts:                                                # 받아 적기(한글은 헤더에 못 실어 URL 인코딩)
+                extra["X-Ctx"] = quote(json.dumps([{k: j[k] for k in ("offset_ms", "duration_ms", "text", "abuse", "stt_ms")} for j in texts],
+                                                  ensure_ascii=False))
             k = SESSIONS[sid].n // (CH // HOP)
             if k % 20 == 1:
                 print(f"{time.strftime('%H:%M:%S')} 조각 {k}개째: 처리 {ms:.0f}ms, {voice['name']} 세기 {alpha}", flush=True)

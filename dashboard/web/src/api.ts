@@ -13,6 +13,7 @@ export type Me = {
   auto_mode: boolean | null;
   strength: number | null;
   voice_id: string | null;
+  denoise_enabled: boolean;
   abuse_ms_today: number;
   reports_today: number;
   open_rest_actions: number;
@@ -66,6 +67,17 @@ export type Alert = {
   retention_hold: boolean;
 };
 
+// 고객 말 자막(STT). 화면에만 띄우고 저장하지 않는다
+export type Transcript = {
+  event_time: string;
+  agent_id: string;
+  call_id: string | null;
+  offset_ms: number;
+  duration_ms: number;
+  text: string;
+  abuse: "profanity" | "threat" | null;
+};
+
 async function call<T>(path: string, body?: unknown): Promise<T> {
   const res = await fetch(path, {
     method: body === undefined ? "GET" : "POST",
@@ -79,9 +91,10 @@ async function call<T>(path: string, body?: unknown): Promise<T> {
 export const api = {
   agents: () => call<{ agent_id: string; display_name: string; team: string }[]>("/api/agents"),
   me: (id: string) => call<Me>(`/api/agents/${id}/me`),
-  control: (id: string, b: { conversion_enabled: boolean; auto_mode: boolean; strength: number; voice_id: string }) =>
+  control: (id: string, b: { conversion_enabled: boolean; auto_mode: boolean; strength: number; voice_id: string; denoise_enabled: boolean }) =>
     call(`/api/agents/${id}/control`, b),
   report: (id: string, b: { call_id: string; reason: string }) => call(`/api/agents/${id}/report`, b),
+  terminate: (id: string, b: { call_id: string }) => call(`/api/agents/${id}/terminate`, b),
   feedback: (id: string, b: { call_id: string; target: string; segment_seq?: number }) => call(`/api/agents/${id}/feedback`, b),
   live: () => call<LiveRow[]>("/api/admin/live"),
   protection: () => call<ProtectionRow[]>("/api/admin/protection?limit=50"),
@@ -90,15 +103,19 @@ export const api = {
   setStatus: (actionId: string, status: "acknowledged" | "done") => call(`/api/admin/protection/${actionId}/${status}`, {}),
 };
 
-// 알림 구독. 끊기면 2초 뒤 다시 연결
-export function subscribeAlerts(onAlert: (a: Alert) => void, agentId?: string): () => void {
+// 알림 구독(상담원 화면은 자막도 같은 연결로 받음). 끊기면 2초 뒤 다시 연결
+export function subscribeAlerts(onAlert: (a: Alert) => void, agentId?: string, onTranscript?: (t: Transcript) => void): () => void {
   let ws: WebSocket | null = null;
   let closed = false;
   let ping: number | undefined;
   const open = () => {
     const proto = location.protocol === "https:" ? "wss" : "ws";
     ws = new WebSocket(`${proto}://${location.host}/ws/alerts${agentId ? `?agent_id=${agentId}` : ""}`);
-    ws.onmessage = (e) => onAlert(JSON.parse(e.data) as Alert);
+    ws.onmessage = (e) => {
+      const m = JSON.parse(e.data);
+      if (m.event_type === "transcript") onTranscript?.(m as Transcript);
+      else onAlert(m as Alert);
+    };
     ws.onopen = () => {
       ping = window.setInterval(() => ws?.readyState === WebSocket.OPEN && ws.send("ping"), 20000);
     };

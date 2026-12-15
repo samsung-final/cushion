@@ -137,3 +137,22 @@ body { font-feature-settings: "tnum"; }
 .mgrid-cell { min-height: 14px; max-height: 34px; align-self: center; height: 100%; }
 .mgrid-total { font-size: 12px; justify-content: flex-end; color: var(--c-ink-2); }
 .mgrid-axis { font-size: 11px; color: var(--c-ink-2); white-space: nowrap; overflow: visible; padding-top: 3px; }
+
+/* 상담원 패널: 고객 말 자막 */
+.script { max-height: 200px; overflow-y: auto; overscroll-behavior: contain; border-bottom: 1px solid var(--c-line); }
+.script-empty { margin: 0; padding: 10px 12px; font-size: 12px; color: var(--c-ink-2); }
+.script-line { display: grid; grid-template-columns: 38px 1fr; gap: 6px; padding: 6px 12px; font-size: 13px; line-height: 1.45; border-bottom: 1px solid var(--c-line-soft); }
+.script-line:last-child { border-bottom: 0; }
+.script-line[data-abuse] { box-shadow: inset 3px 0 0 var(--c-critical); background: #fdf3f3; }
+.script-time { color: var(--c-ink-2); font-size: 11px; padding-top: 2px; }
+.script-tag { color: var(--c-critical); font-size: 11px; margin-right: 6px; }
+
+/* 시연용 CRM 자리: 위 접수 줄 + 고객 정보 | 통화 내용·상담 기록 */
+.crm { display: flex; flex-direction: column; gap: 8px; min-height: 0; }
+.crm-bar { display: flex; align-items: center; gap: 18px; flex-wrap: wrap; padding: 8px 12px; background: var(--c-panel); border: 1px solid var(--c-line); border-radius: 4px; font-size: 13px; }
+.crm-field { display: inline-flex; gap: 6px; align-items: baseline; }
+.crm-field small { color: var(--c-ink-2); font-size: 11px; }
+.crm-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(220px, 300px) 1fr; gap: 8px; }
+.crm-col { display: flex; flex-direction: column; min-height: 0; overflow: auto; }
+.crm-script { flex: 1; max-height: none; min-height: 160px; }
+.crm-script .script-line { font-size: 14px; }

@@ -125,6 +125,7 @@ CREATE TABLE agent_settings (
     auto_mode          boolean        NOT NULL DEFAULT true,
     strength           unit_real      NOT NULL DEFAULT 0.8,
     voice_id           varchar(16)    NOT NULL DEFAULT 'choi' CHECK (voice_id IN ('kim', 'choi', 'bang', 'cha', 'tts_m', 'tts_f')),
+    denoise_enabled    boolean        NOT NULL DEFAULT true,     -- 고객 쪽 잡음 제거(듣는 소리에만)
     updated_at         timestamptz(3) NOT NULL
 );
 

@@ -82,6 +82,13 @@ class CallEvents:
         self.was_mute, self.was_threat = bool(mute), bool(threat)
         self.seq += 1
 
+    def transcript(self, t, text, offset_ms, duration_ms, abuse=None):
+        """STT가 받아 적은 고객 말 한 마디. 상담원 화면 표시 전용(하루 보관, 저장 안 함). abuse: None, "profanity", "threat" 중 하나"""
+        text = (text or "").strip()[:500]
+        if text:
+            self._send("call.transcript", "transcript", t, offset_ms=max(0, int(offset_ms)), duration_ms=max(0, int(duration_ms)),
+                       text=text, abuse=abuse)
+
     def end(self, t, reason="normal"):
         self._send("call.lifecycle", "call_end", t, started_at=iso(self.started or t), ended_at=iso(t), end_reason=reason,
                    recording_ref=self.ref)
