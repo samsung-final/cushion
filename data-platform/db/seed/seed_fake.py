@@ -66,7 +66,7 @@ def main():
     # 상담원마다 "거친 고객을 많이 받는 정도"를 다르게
     rough = {a[0]: R.choice([0.05, 0.1, 0.1, 0.2, 0.35]) for a in agents}
 
-    calls, abuse, reports, fb, exp, prot = [], [], [], [], [], []
+    calls, abuse, reports, fb, exp, prot, stats = [], [], [], [], [], [], []
     usage = {}
     open_call = {}
     n = 0
@@ -92,6 +92,7 @@ def main():
                 # 1분 집계
                 m = t.replace(second=0, microsecond=0)
                 stop = min(t + dur, NOW)
+                cs = [0, 0, 0, 0, 0]                       # 통화별 조각 집계(call_stats): 조각 수, 말한 시간, 화남, 변환, 끈 시간
                 while m < stop:
                     a_ms = R.randint(8000, 45000) if angry and R.random() < 0.7 else (R.randint(0, 3000) if R.random() < 0.15 else 0)
                     amax = min(1.0, (0.55 + R.random() * 0.45) if a_ms > 8000 else R.random() * 0.5)
@@ -105,6 +106,10 @@ def main():
                     u[0] += a_ms
                     u[1] += 0 if off else int(a_ms * R.uniform(0.7, 1.0))
                     u[2] += R.randint(10000, 60000) if off else 0
+                    sp = int(min(60000, (stop - max(m, t)).total_seconds() * 1000))
+                    am = min(a_ms, sp)
+                    conv = 0 if off else int(am * R.uniform(0.7, 1.0))
+                    cs = [cs[0] + sp // 240, cs[1] + sp, cs[2] + am, cs[3] + conv, cs[4] + (am if off else 0)]
                     for _ in range(mutes):
                         off_ms = max(0, int((m - t).total_seconds() * 1000) + R.randint(0, 59000))
                         abuse.append((str(uuid.UUID(int=R.getrandbits(128))), cid, aid, R.choice(PROF), "profanity", m + timedelta(seconds=R.randint(0, 59)),
@@ -116,6 +121,9 @@ def main():
                                       R.uniform(-1.0, -0.2), "alert"))
                         prot.append([md5(aid, "threat", cid, off_ms), aid, cid, ts, "threat", "preserve_recording", None, None, "open", None, True])
                     m += timedelta(minutes=1)
+                lat = R.gauss(118, 8)
+                stats.append((cid, cs[0], cs[1], cs[2], cs[3], cs[4], round(lat, 1), int(lat + R.uniform(30, 120)),
+                              R.choice([0] * 8 + [1, 2]), stop))
                 if angry and not live and R.random() < 0.35:
                     rt = t + dur - timedelta(seconds=R.randint(5, 60))
                     reports.append((str(uuid.UUID(int=R.getrandbits(128))), cid, aid, rt, "button", R.choice(["abuse"] * 4 + ["threat", "sexual", "other"])))
@@ -137,6 +145,8 @@ def main():
 
     insert("calls", ["call_id", "agent_id", "started_at", "ended_at", "end_reason", "run_mode", "judge_ver", "converter_ver", "vocoder_ver", "kws_ver",
                      "recording_ref"], calls)
+    insert("call_stats", ["call_id", "segments", "speech_ms", "anger_ms", "converted_ms", "off_ms", "latency_avg_ms", "latency_max_ms",
+                          "slow_segments", "updated_at"], stats)
     insert("abuse_events", ["event_id", "call_id", "agent_id", "keyword_id", "kind", "event_time", "offset_ms", "segment_seq", "duration_ms", "score", "action"], abuse)
     insert("agent_reports", ["event_id", "call_id", "agent_id", "event_time", "source", "reason"], reports)
     insert("agent_feedback", ["event_id", "call_id", "agent_id", "event_time", "target", "segment_seq"], fb)

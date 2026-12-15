@@ -1,0 +1,9 @@
+resources:
+  jobs:
+    model_metrics_job:
+      name: cushion 모델 지표 정리 (Bronze → Gold)
+      tasks:
+        - task_key: bronze_gold
+          notebook_task:
+            notebook_path: ../src/model_metrics.sql
+      # 서버리스(클러스터 설정 없음). 일정은 두지 않음: 지표를 올린 뒤 export_model_metrics.py --run-job 으로 실행
