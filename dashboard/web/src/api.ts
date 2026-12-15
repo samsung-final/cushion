@@ -13,6 +13,7 @@ export type Me = {
   auto_mode: boolean | null;
   strength: number | null;
   voice_id: string | null;
+  denoise_enabled: boolean;
   abuse_ms_today: number;
   reports_today: number;
   open_rest_actions: number;
@@ -90,7 +91,7 @@ async function call<T>(path: string, body?: unknown): Promise<T> {
 export const api = {
   agents: () => call<{ agent_id: string; display_name: string; team: string }[]>("/api/agents"),
   me: (id: string) => call<Me>(`/api/agents/${id}/me`),
-  control: (id: string, b: { conversion_enabled: boolean; auto_mode: boolean; strength: number; voice_id: string }) =>
+  control: (id: string, b: { conversion_enabled: boolean; auto_mode: boolean; strength: number; voice_id: string; denoise_enabled: boolean }) =>
     call(`/api/agents/${id}/control`, b),
   report: (id: string, b: { call_id: string; reason: string }) => call(`/api/agents/${id}/report`, b),
   terminate: (id: string, b: { call_id: string }) => call(`/api/agents/${id}/terminate`, b),

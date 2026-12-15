@@ -1,5 +1,5 @@
 import {
-  Accordion, Alert as MAlert, Box, Button, Group, Menu, Progress, SegmentedControl, Select, Slider, Text, Textarea,
+  Accordion, Alert as MAlert, Box, Button, Group, Menu, Progress, SegmentedControl, Select, Slider, Switch, Text, Textarea,
 } from "@mantine/core";
 import { notifications } from "@mantine/notifications";
 import { useEffect, useRef, useState } from "react";
@@ -18,7 +18,7 @@ import { useNow } from "../hooks/useNow";
 // 욕설·협박이 걸린 말에는 바로 신고·경고 후 종료를 누를 수 있게 하고, 필터가 잘못 가렸으면 "욕설 아님"으로 남긴다(agent.feedback).
 
 type Mode = "auto" | "always" | "off";
-type Form = { conversion_enabled: boolean; auto_mode: boolean; strength: number; voice_id: string };
+type Form = { conversion_enabled: boolean; auto_mode: boolean; strength: number; voice_id: string; denoise_enabled: boolean };
 const toMode = (f: Form): Mode => (!f.conversion_enabled ? "off" : f.auto_mode ? "auto" : "always");
 const REASONS = [
   { value: "abuse", label: "폭언·욕설" },
@@ -58,7 +58,7 @@ export default function AgentPage() {
         setErr(null);
         if (loadedFor.current !== agentId) {      // 설정은 처음 한 번만 DB 값으로 채움(바꾸는 중에 덮어쓰지 않게)
           loadedFor.current = agentId;
-          setForm({ conversion_enabled: m.conversion_enabled ?? true, auto_mode: m.auto_mode ?? true, strength: m.strength ?? 0.8, voice_id: m.voice_id ?? "choi" });
+          setForm({ conversion_enabled: m.conversion_enabled ?? true, auto_mode: m.auto_mode ?? true, strength: m.strength ?? 0.8, voice_id: m.voice_id ?? "choi", denoise_enabled: m.denoise_enabled ?? true });
         }
       } catch (e) {
         if (!stop) setErr(String(e));
@@ -248,6 +248,8 @@ export default function AgentPage() {
                 <SegmentedControl fullWidth size="sm" value={toMode(form)} aria-labelledby="mode-label"
                   onChange={(v) => save({ ...form, conversion_enabled: v !== "off", auto_mode: v === "auto" })}
                   data={[{ value: "auto", label: "화날 때만" }, { value: "always", label: "항상" }, { value: "off", label: "끄기" }]} />
+                <Switch mt={10} size="sm" checked={form.denoise_enabled} onChange={(e) => save({ ...form, denoise_enabled: e.currentTarget.checked })}
+                  label="고객 쪽 잡음 제거" description="생활 소음·웅성거림을 줄여 듣습니다" />
               </div>
             )}
             <Menu position="bottom" width="target" withinPortal>

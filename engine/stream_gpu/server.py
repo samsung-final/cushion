@@ -147,11 +147,11 @@ def follow_dashboard():
         if t < last_t:
             continue
         last_t = t
-        new = {k: e[k] for k in ("conversion_enabled", "auto_mode", "strength", "voice_id") if k in e}
+        new = {k: e[k] for k in ("conversion_enabled", "auto_mode", "strength", "voice_id", "denoise_enabled") if k in e}
         if new != REMOTE:
             REMOTE = new
             if caught_up:
-                print(f"대시보드 설정 받음: {remote_mode(new)} 세기 {new.get('strength')} 목소리 {new.get('voice_id')}", flush=True)
+                print(f"대시보드 설정 받음: {remote_mode(new)} 세기 {new.get('strength')} 목소리 {new.get('voice_id')} 잡음 제거 {new.get('denoise_enabled', True)}", flush=True)
 
 
 def remote_mode(r):
