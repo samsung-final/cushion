@@ -8,13 +8,15 @@
 
 사용:
     from denoise_stream import Denoiser
-    dn = Denoiser()                  # 서버 시작 때 한 번(이 폴더의 dn.pt)
+    dn = Denoiser(device="cuda")     # 서버 시작 때 한 번(이 폴더의 denoise-v3.pt, 다른 파일은 path=)
     call = dn.new_call()             # 통화마다 하나(상태: 지난 256샘플, 합성곱 1프레임, GRU 상태, 겹쳐 잇기 꼬리)
     y = call.push(chunk3840)         # 16kHz 모노 float32 3840샘플 → 잡음 줄인 3840샘플(16ms 늦음)
     y = dn.enhance(x)                # 파일 통째로(지연을 빼서 입력과 시각을 맞춤)
   atten_db: 잡음을 최대 몇 dB까지 줄일지(기본 None = 제한 없음). 예: Denoiser(atten_db=20)이면 원음을 10% 섞어
     잡음을 20dB까지만 줄임(말소리 손상이 걱정될 때).
-명령줄: python -I -X utf8 denoise_stream.py a.wav [b.wav ...] [--out 폴더] [--atten 20]  → <이름>_dn.wav
+엔진 연결(쿠션 엔진 모델 전달 규칙): Denoiser.HOP = 늦는 샘플 수(256 = 16ms), Denoiser.WEIGHTS = 기본 가중치 파일 이름(버전).
+  환경 변수는 읽지 않는다(엔진 server.py가 DN_PT·DN_ATTEN을 읽어 path·atten_db로 넘김).
+명령줄: python -I -X utf8 denoise_stream.py a.wav [b.wav ...] [--pt 가중치.pt] [--out 폴더] [--atten 20]  → <이름>_dn.wav
 """
 import os
 import sys
@@ -114,9 +116,15 @@ def istft(S, n):
 
 
 class Denoiser:
+    SR, CHUNK, HOP = SR, CHUNK, HOP                         # 엔진이 읽는 상수: 16kHz, 조각 3840샘플, 출력이 늦는 샘플 수 256(16ms)
+    WEIGHTS = "denoise-v3.pt"                               # 기본 가중치(이 폴더). 버전 = 파일 이름. run3 28,000걸음, sha256 d461c7ff…
+
     def __init__(self, path=None, device=None, atten_db=None):
         self.dev = device or ("cuda" if torch.cuda.is_available() else "cpu")
-        path = path or os.environ.get("DN_PT") or os.path.join(HERE, "dn.pt")
+        path = path or os.path.join(HERE, self.WEIGHTS)
+        if not os.path.exists(path):
+            raise FileNotFoundError(f"잡음 제거 가중치가 없음: {path} (이 폴더에 {self.WEIGHTS}를 두거나 path=로 경로를 주세요)")
+        self.version = os.path.splitext(os.path.basename(path))[0]
         st = torch.load(path, map_location="cpu", weights_only=True)
         self.net = DnNet(**st.get("cfg", {})).to(self.dev).eval()
         self.net.load_state_dict(st["model"])
@@ -168,10 +176,11 @@ if __name__ == "__main__":
     import torchaudio.functional as AF
     args = sys.argv[1:]
     opt = {}
-    for k in ("--out", "--atten"):
+    for k in ("--out", "--atten", "--pt"):
         if k in args:
             i = args.index(k); opt[k] = args[i + 1]; del args[i:i + 2]
-    dn = Denoiser(atten_db=float(opt["--atten"]) if "--atten" in opt else None)
+    dn = Denoiser(path=opt.get("--pt"), atten_db=float(opt["--atten"]) if "--atten" in opt else None)
+    print(f"잡음 제거 {dn.version} ({dn.dev})")
     for p in args:
         x, sr = sf.read(p, dtype="float32", always_2d=True)
         x = x.mean(1)

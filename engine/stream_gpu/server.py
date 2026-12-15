@@ -11,7 +11,8 @@ evc/demo_stream.py와 같은 계산(그 파일에서 모델·화면만 떼어 �
 이벤트 보내기(통합 시연에서만): KAFKA_BOOTSTRAP(예: localhost:9092)이 있으면 조각마다 contracts/events.md 형식으로 Kafka에 보낸다.
   AGENT_ID(기본 agent-001)로 상담원을 정한다. 세션 하나 = 통화 하나(/start에서 시작, /end 또는 10분 무응답이면 종료).
 잡음 제거: DENOISE=1이면 옆 denoise/ 폴더(models/denoise)의 잡음 제거를 듣는 사람 쪽 소리(변환·그대로 내보내기)에만 쓴다
-  (기본 끔, 출력 16ms 더 늦음). 욕설 필터·감정 판별에는 계속 원래 소리를 넣는다. DN_ATTEN(잡음을 최대 몇 dB까지 줄일지, 기본 제한 없음)
+  (기본 끔, 출력 16ms 더 늦음). 욕설 필터·감정 판별에는 계속 원래 소리를 넣는다. DN_ATTEN(잡음을 최대 몇 dB까지 줄일지, 기본 제한 없음),
+  DN_PT(가중치 경로, 기본 denoise/ 폴더의 denoise-v3.pt)
 대시보드 설정 따르기: KAFKA_BOOTSTRAP이 있으면 agent.control 토픽에서 이 상담원(AGENT_ID)의 설정을 받아, 상담원 화면에서 고른
   변환 방식(화날 때만·항상·끄기)·세기·목소리를 이 화면의 버튼보다 우선해 쓴다. 대시보드에서 한 번도 안 바꿨으면 이 화면 버튼대로.
   끄려면 FOLLOW_DASHBOARD=0. "화날 때만"은 감정 판별기가 있어야 하므로(CUSHION_ALL=1) 없으면 "항상"으로 돈다.
@@ -114,9 +115,9 @@ if os.environ.get("DENOISE") == "1":
     sys.path[:0] = [os.path.join(HERE, "denoise"), os.path.join(HERE, "..", "denoise")]   # 묶음: 옆 denoise/, 시연 팩: ../denoise/
     import denoise_stream
     _at = os.environ.get("DN_ATTEN")
-    DN = denoise_stream.Denoiser(device=DEVICE, atten_db=float(_at) if _at else None)
-    print("잡음 제거 켜짐(변환·내보내기 쪽만, 16ms 늦음" + (f", 최대 {_at}dB" if _at else "") + ")", flush=True)
-DN_LAG = denoise_stream.HOP if DN else 0                     # 잡음 제거 출력이 늦는 샘플 수(256 = 16ms)
+    DN = denoise_stream.Denoiser(path=os.environ.get("DN_PT"), device=DEVICE, atten_db=float(_at) if _at else None)
+    print(f"잡음 제거 {DN.version} 켜짐(변환·내보내기 쪽만, 16ms 늦음" + (f", 최대 {_at}dB" if _at else "") + ")", flush=True)
+DN_LAG = DN.HOP if DN else 0                                 # 잡음 제거 출력이 늦는 샘플 수(256 = 16ms)
 
 
 # ---- 대시보드 설정 따르기: 상담원 화면 → 백엔드 → Kafka agent.control → 여기 ----

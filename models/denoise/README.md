@@ -2,7 +2,9 @@
 
 통화 소리에서 배경 잡음을 지우는 작은 인과(causal) 모델입니다. 엔진과 같은 0.24초 조각을 받아 같은 길이로 돌려주며, 미래 프레임을 보지 않습니다.
 학습 데이터는 공개 자료만 씁니다(Zeroth-Korean 음성 CC BY 4.0, DEMAND CC BY 4.0, MS-SNSD MIT). AI Hub 데이터와 팀 녹음은 쓰지 않습니다.
-가중치(`dn.pt`, 5.6MB)는 git에 넣지 않습니다(`.gitignore`). 묶음을 만들 때 `data/models/denoise/dn.pt`에서 가져옵니다. 12/14부터 run3(28,000걸음)이고, 이전 run1은 `dn_run1.pt`로 보관합니다.
+가중치는 git에 넣지 않습니다(`.gitignore`, 팀 안에서 zip으로 전달). 파일 이름이 버전입니다: 지금은 `denoise-v3.pt`(5.6MB, run3 28,000걸음,
+sha256 `d461c7ffcb7251b6ee8149db32dc50e3fa6579a40a7b1e650969886874ff84b5`). 저장소의 `data/models/denoise/denoise-v3.pt`에 두면 묶음을 만들 때 가져갑니다
+(12/15 전까지는 같은 파일을 `dn.pt`라고 불렀음).
 
 | 파일 | 역할 |
 |---|---|
@@ -13,19 +15,21 @@
 | `train/scenes.py` | 상황 라이브러리: 잡음 9종 × 통화 경로 6종 합성(아래) |
 | `train/evaluate.py`, `train/review.py` | 합성 시험, 깊은 검토(SI-SDR, ESTOI, DNSMOS, 발음기호 오류율, WavLM·kNN 일치도) |
 | `train/bench.py`, `train/bench_scenes.py`, `train/bench_real.py`, `train/bench_watch.py`, `train/compare.py` | 고정 벤치, 상황별 시험표, 실제 녹음 시험, 학습 중 체크포인트 벤치, 비교표 |
+| `train/bench_engine.py` | 엔진 전달용 숫자: 서버와 같은 `push`로 조각당 처리 시간(평균·상위 5%), GPU 메모리 증가량 |
 | `train/df3_*.py` | 공개 모델 DeepFilterNet3 비교(별도 환경) |
 
 ## 쓰는 법
 
 ```python
 from denoise_stream import Denoiser
-dn = Denoiser()              # 서버 시작 때 한 번(옆의 dn.pt, 환경 변수 DN_PT로 바꿀 수 있음)
+dn = Denoiser(device="cuda") # 서버 시작 때 한 번(옆의 denoise-v3.pt, 다른 파일은 path=)
 call = dn.new_call()         # 통화마다 하나
 y = call.push(chunk)         # 16kHz 모노 float32 3840샘플(0.24초) → 잡음 줄인 3840샘플(16ms 늦음)
 Denoiser(atten_db=15)        # 잡음을 최대 15dB까지만 줄임(기본 제한 없음)
 ```
 
-엔진(`engine/stream_gpu/server.py`)에서는 `DENOISE=1`로 켭니다(기본 끔).
+엔진(`engine/stream_gpu/server.py`)에서는 `DENOISE=1`로 켭니다(기본 끔). 세부 설정은 server.py만 환경 변수로 읽어 인자로 넘깁니다:
+`DN_ATTEN`(→ `atten_db`), `DN_PT`(→ `path`, 다른 버전 가중치를 시험할 때). 출력이 늦는 샘플 수는 `Denoiser.HOP`(256 = 16ms)입니다.
 
 ## 엔진 안 위치: 욕설 필터 앞에 두지 않음
 
