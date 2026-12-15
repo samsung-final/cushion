@@ -38,7 +38,7 @@ Denoiser(atten_db=15)        # 잡음을 최대 15dB까지만 줄임(기본 제�
 | 버전 | `denoise-v3` (run3 28,000걸음) |
 | 가중치 | `data/models/denoise/denoise-v3.pt` 5.6MB, sha256 `d461c7ffcb7251b6ee8149db32dc50e3fa6579a40a7b1e650969886874ff84b5` (git에 없음, 팀 안에서 zip으로) |
 | 입력 → 출력 | numpy float32, 16kHz 모노 3,840샘플(0.24초) → 같은 길이 float32. 256샘플(16ms) 늦음 = `Denoiser.HOP` |
-| 켜기 | `DENOISE=1`(안 주면 기존 동작 그대로). 세부 `DN_ATTEN`, `DN_PT`는 server.py만 읽어 인자로 넘김 |
+| 켜기 | `DENOISE=1`(안 주면 기존 동작 그대로). 세부 `DN_ATTEN`, `DN_PT`는 server.py만 읽어 인자로 넘김. 통화 중에는 상담원 화면 스위치(`denoise_enabled`)로 끄고 켬(끄면 원래 소리를 같은 16ms 늦춰 냄) |
 | 처리 시간 (RTX 3050, 조각 하나, 1,000번) | GPU 평균 1.98ms · 상위 5% 2.77ms / CPU 평균 5.4ms · 상위 5% 5.9ms (`train/bench_engine.py`) |
 | GPU 메모리 | +0.02GB |
 | 성능 (SI-SDR 개선) | 합성 시험 +7.45dB·ESTOI 0.807(`bench.py`), 상황별 시험표 648개 +6.28dB(`bench_scenes.py`), 실제 녹음 잡음 96개 +5.97dB(`bench_real.py`). 모두 학습에 안 쓴 Zeroth 화자 10명·시험 잡음 |

@@ -15,7 +15,7 @@ evc/demo_stream.py와 같은 계산(그 파일에서 모델·화면만 떼어 �
   AGENT_ID(기본 agent-001)로 상담원을 정한다. 세션 하나 = 통화 하나(/start에서 시작, /end 또는 10분 무응답이면 종료).
 잡음 제거: DENOISE=1이면 옆 denoise/ 폴더(models/denoise)의 잡음 제거를 듣는 사람 쪽 소리(변환·그대로 내보내기)에만 쓴다
   (기본 끔, 출력 16ms 더 늦음). 욕설 필터·감정 판별에는 계속 원래 소리를 넣는다. DN_ATTEN(잡음을 최대 몇 dB까지 줄일지, 기본 제한 없음),
-  DN_PT(가중치 경로, 기본 denoise/ 폴더의 denoise-v3.pt)
+  DN_PT(가중치 경로, 기본 denoise/ 폴더의 denoise-v3.pt). 대시보드 설정을 따를 때는 상담원 화면 스위치(denoise_enabled)로 통화 중 끄고 켬
 대시보드 설정 따르기: KAFKA_BOOTSTRAP이 있으면 agent.control 토픽에서 이 상담원(AGENT_ID)의 설정을 받아, 상담원 화면에서 고른
   변환 방식(화날 때만·항상·끄기)·세기·목소리를 이 화면의 버튼보다 우선해 쓴다. 대시보드에서 한 번도 안 바꿨으면 이 화면 버튼대로.
   끄려면 FOLLOW_DASHBOARD=0. "화날 때만"은 감정 판별기가 있어야 하므로(CUSHION_ALL=1) 없으면 "항상"으로 돈다.
@@ -235,6 +235,7 @@ class Stream:
             self.bsum, self.bn, self.hold, self.muted, self.info = torch.zeros(1024, device=DEVICE), 0, 0, False, {}
             self.stt, self.texts = (STT.new_call() if STT is not None else None), []   # texts: 아직 화면·이벤트로 안 보낸 받아 적기
         self.dn = DN.new_call() if DN else None                     # 통화마다 잡음 제거 상태(지난 샘플·GRU 상태)
+        self.dn_on, self.dprev = bool(REMOTE.get("denoise_enabled", True)), np.zeros(DN_LAG, np.float32)  # 상담원 화면 스위치 상태, 원래 소리를 같은 16ms 늦추는 데 쓸 지난 256샘플
         self.ev = None
         if EMIT is not None and emit:
             self.ev = events.CallEvents(EMIT, AGENT_ID, f"call-{time.strftime('%m%d%H%M%S')}-{uuid.uuid4().hex[:4]}")
@@ -245,6 +246,21 @@ class Stream:
         st = self.info
         self.ev.segment(datetime.now(timezone.utc), st.get("p"), {"early": "early", "base": "baseline"}.get(st.get("mode"), "wait"),
                         self.bn >= J_BASE_N, st["conv"], enabled, self.on >= 0.5, alpha, ms, mute=st["mute"], kws_score=st["kws"])
+
+    def denoise(self, chunk):
+        """잡음 제거. 상담원 화면에서 끄면(대시보드 denoise_enabled=false) 원래 소리를 같은 16ms 늦춰 내보내고,
+        켜고 끄는 조각은 0.24초 동안 섞어 바꿔서 소리가 밀리거나 튀지 않게 한다. 꺼져 있어도 모델 상태는 계속 갱신."""
+        d = self.dn.push(chunk)
+        raw = np.concatenate([self.dprev, chunk[:len(chunk) - DN_LAG]])
+        self.dprev = np.array(chunk[len(chunk) - DN_LAG:], np.float32)
+        on = bool(REMOTE.get("denoise_enabled", True))
+        if on != self.dn_on:
+            w = np.linspace(0.0, 1.0, len(d), dtype=np.float32) if on else np.linspace(1.0, 0.0, len(d), dtype=np.float32)
+            out = w * d + (1 - w) * raw
+        else:
+            out = d if on else raw
+        self.dn_on = on
+        return out.astype(np.float32)
 
     def close(self):
         if self.ev is not None:
@@ -281,7 +297,7 @@ class Stream:
             if auto:
                 enabled = st["conv"]
         if self.dn is not None:                                      # 여기부터(변환·그대로 내보내기)만 잡음 제거된 소리
-            chunk = self.dn.push(chunk)
+            chunk = self.denoise(chunk)
         self.buf = np.concatenate([self.buf, chunk])[-WIN:]
         with torch.inference_mode():
             f = knn.get_features(torch.as_tensor(self.buf))[-CH // HOP:]
