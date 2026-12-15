@@ -14,10 +14,15 @@ SET 'table.exec.state.ttl' = '2 d';
 SET 'table.exec.mini-batch.enabled' = 'true';
 SET 'table.exec.mini-batch.allow-latency' = '500 ms';
 SET 'table.exec.mini-batch.size' = '1000';
--- 잘못된 행 하나로 무한 재시작하지 않게: 3번 재시작 후 실패로 멈춰 화면(localhost:8081)에 원인이 남는다
-SET 'restart-strategy.type' = 'fixed-delay';
-SET 'restart-strategy.fixed-delay.attempts' = '3';
-SET 'restart-strategy.fixed-delay.delay' = '10 s';
+-- 재시작: 횟수 제한 없이, 간격을 1초 → 2초 → … 최대 1분까지 늘린다. DB·Kafka가 잠깐 끊겨도 FAILED로 멈추지 않고 돌아오면 이어서 돈다.
+-- 잘못된 행은 DB 쪽에서 dead_letters로 빠지므로(db/sql/05_dead_letters.sql) 같은 행 때문에 끝없이 재시작하는 일은 드물다.
+-- 그래도 계속 재시작 중이면 상황판 "데이터 처리: 멈춤"(RESTARTING)으로 보이고, 원인은 localhost:8081 Exceptions 탭에 남는다.
+SET 'restart-strategy.type' = 'exponential-delay';
+SET 'restart-strategy.exponential-delay.initial-backoff' = '1 s';
+SET 'restart-strategy.exponential-delay.max-backoff' = '1 min';
+SET 'restart-strategy.exponential-delay.backoff-multiplier' = '2.0';
+SET 'restart-strategy.exponential-delay.reset-backoff-threshold' = '10 min';
+SET 'restart-strategy.exponential-delay.jitter-factor' = '0.1';
 
 -- ================= Kafka 원본 =================
 CREATE TABLE src_lifecycle (
@@ -188,6 +193,16 @@ CREATE TABLE pg_conversion_usage_1d (
     'sink.buffer-flush.interval' = '300ms', 'sink.buffer-flush.max-rows' = '500', 'sink.max-retries' = '10'
 );
 
+CREATE TABLE pg_call_stats (
+    call_id STRING, segments INT, speech_ms INT, anger_ms INT, converted_ms INT, off_ms INT,
+    latency_avg_ms DOUBLE, latency_max_ms INT, slow_segments INT, updated_at TIMESTAMP(3),
+    PRIMARY KEY (call_id) NOT ENFORCED
+) WITH (
+    'connector' = 'jdbc', 'table-name' = 'call_stats',
+    'url' = 'jdbc:postgresql://postgres:5432/cushion?stringtype=unspecified', 'username' = 'cushion', 'password' = 'cushion_dev',
+    'sink.buffer-flush.interval' = '300ms', 'sink.buffer-flush.max-rows' = '500', 'sink.max-retries' = '10'
+);
+
 CREATE TABLE pg_protection_actions (
     action_id STRING, agent_id STRING, call_id STRING, created_at TIMESTAMP(3), `rule` STRING, `kind` STRING,
     evidence_ms INT, evidence_score DOUBLE, `status` STRING, acknowledged_at TIMESTAMP(3), retention_hold BOOLEAN,
@@ -282,6 +297,18 @@ SELECT agent_id, window_start, CAST(LEAST(SUM(CASE WHEN angry THEN duration_ms E
 FROM TABLE(TUMBLE(TABLE src_anger, DESCRIPTOR(event_time), INTERVAL '1' MINUTE))
 WHERE agent_id IS NOT NULL
 GROUP BY agent_id, window_start, window_end;
+
+-- 통화별 조각 집계 → 모델 지표(변환 적용 비율·처리 지연을 모델 버전별로). 240ms = 조각 길이(넘으면 실시간을 못 따라감)
+INSERT INTO pg_call_stats
+SELECT call_id, CAST(COUNT(*) AS INT), CAST(SUM(duration_ms) AS INT),
+       CAST(SUM(CASE WHEN angry THEN duration_ms ELSE 0 END) AS INT),
+       CAST(SUM(CASE WHEN angry AND conversion_applied THEN duration_ms ELSE 0 END) AS INT),
+       CAST(SUM(CASE WHEN angry AND NOT conversion_enabled THEN duration_ms ELSE 0 END) AS INT),
+       COALESCE(AVG(CAST(latency_ms AS DOUBLE)), 0.0), COALESCE(MAX(latency_ms), 0),
+       CAST(SUM(CASE WHEN latency_ms > 240 THEN 1 ELSE 0 END) AS INT),
+       MAX(CAST(event_time AS TIMESTAMP(3)))
+FROM src_anger WHERE call_id IS NOT NULL AND duration_ms IS NOT NULL
+GROUP BY call_id;
 
 -- 하루 변환 사용률(서울 날짜): 분노 구간 중 실제 변환된 시간, 상담원이 변환을 꺼 둔 분노 시간
 INSERT INTO pg_conversion_usage_1d

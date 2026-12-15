@@ -12,6 +12,9 @@ evc/demo_stream.py와 같은 계산(그 파일에서 모델·화면만 떼어 �
   AGENT_ID(기본 agent-001)로 상담원을 정한다. 세션 하나 = 통화 하나(/start에서 시작, /end 또는 10분 무응답이면 종료).
 잡음 제거: DENOISE=1이면 옆 denoise/ 폴더(models/denoise)의 잡음 제거를 듣는 사람 쪽 소리(변환·그대로 내보내기)에만 쓴다
   (기본 끔, 출력 16ms 더 늦음). 욕설 필터·감정 판별에는 계속 원래 소리를 넣는다. DN_ATTEN(잡음을 최대 몇 dB까지 줄일지, 기본 제한 없음)
+대시보드 설정 따르기: KAFKA_BOOTSTRAP이 있으면 agent.control 토픽에서 이 상담원(AGENT_ID)의 설정을 받아, 상담원 화면에서 고른
+  변환 방식(화날 때만·항상·끄기)·세기·목소리를 이 화면의 버튼보다 우선해 쓴다. 대시보드에서 한 번도 안 바꿨으면 이 화면 버튼대로.
+  끄려면 FOLLOW_DASHBOARD=0. "화날 때만"은 감정 판별기가 있어야 하므로(CUSHION_ALL=1) 없으면 "항상"으로 돈다.
 """
 import json
 import os
@@ -96,12 +99,12 @@ if ALL:
     J_RMS = float(os.environ.get("JUDGE_RMS", 0.01))          # 이보다 조용한 조각에서는 판단하지 않음
     RAMP = np.linspace(1, 0, 80, dtype=np.float32)            # 묵음 앞뒤 5ms 페이드
     print(f"통합 시연: 감정 판별기 + 욕설 필터(문턱 rate={os.environ.get('KWS_RATE', 1)}) 켜짐", flush=True)
-EMIT = None
+EMIT, AGENT_ID = None, os.environ.get("AGENT_ID", "agent-001")
 if ALL and os.environ.get("KAFKA_BOOTSTRAP"):
     sys.path[:0] = [HERE, os.path.join(HERE, "..")]   # 묶음에서는 옆 events.py, 저장소에서는 engine/events.py
     from datetime import datetime, timezone
     import events
-    EMIT, AGENT_ID = events.Emitter(), os.environ.get("AGENT_ID", "agent-001")
+    EMIT = events.Emitter()
     print(f"이벤트 보내기 켜짐: {os.environ['KAFKA_BOOTSTRAP']} ({AGENT_ID})", flush=True)
 
 # ---- 잡음 제거(DENOISE=1): 듣는 사람 쪽 소리에만. 욕설 필터 앞에 두면 욕설을 크게 놓쳐서
@@ -114,6 +117,66 @@ if os.environ.get("DENOISE") == "1":
     DN = denoise_stream.Denoiser(device=DEVICE, atten_db=float(_at) if _at else None)
     print("잡음 제거 켜짐(변환·내보내기 쪽만, 16ms 늦음" + (f", 최대 {_at}dB" if _at else "") + ")", flush=True)
 DN_LAG = denoise_stream.HOP if DN else 0                     # 잡음 제거 출력이 늦는 샘플 수(256 = 16ms)
+
+
+# ---- 대시보드 설정 따르기: 상담원 화면 → 백엔드 → Kafka agent.control → 여기 ----
+REMOTE = {}            # 이 상담원의 마지막 설정. 비어 있으면 이 화면 버튼대로. 통째로 바꿔 끼워 읽는 쪽이 반쯤 바뀐 값을 보지 않게 함
+
+
+def follow_dashboard():
+    """agent.control을 처음부터 읽어 마지막 설정을 REMOTE에 둔다(토픽이 곧 설정 기록. 켜질 때 지금 설정을 되살림)."""
+    global REMOTE
+    from confluent_kafka import Consumer
+    c = Consumer({"bootstrap.servers": os.environ["KAFKA_BOOTSTRAP"], "group.id": f"cushion-engine-{AGENT_ID}-{uuid.uuid4().hex[:6]}",
+                  "auto.offset.reset": "earliest", "enable.auto.commit": False})
+    c.subscribe(["agent.control"])
+    caught_up, last_t = False, ""   # 켜질 때 지난 기록을 따라잡는 동안은 조용히, 다 읽으면 지금 설정을 한 번 알림
+    while True:
+        m = c.poll(1.0)
+        if m is None and not caught_up and c.assignment():   # 토픽을 받은 뒤 1초 동안 새 기록이 없으면 다 따라잡은 것
+            caught_up = True
+            print(f"대시보드 설정 따름: {remote_mode(REMOTE) if REMOTE else '아직 없음(이 화면 버튼대로)'}", flush=True)
+        if m is None or m.error():
+            continue
+        try:
+            e = json.loads(m.value())
+        except ValueError:
+            continue
+        if e.get("agent_id") != AGENT_ID or e.get("event_type") != "control":
+            continue
+        # 백엔드는 통화 번호로 파티션을 나누므로 파티션 사이 순서가 섞여 온다 → 보낸 시각이 가장 늦은 설정만 씀
+        t = str(e.get("event_time", ""))
+        if t < last_t:
+            continue
+        last_t = t
+        new = {k: e[k] for k in ("conversion_enabled", "auto_mode", "strength", "voice_id") if k in e}
+        if new != REMOTE:
+            REMOTE = new
+            if caught_up:
+                print(f"대시보드 설정 받음: {remote_mode(new)} 세기 {new.get('strength')} 목소리 {new.get('voice_id')}", flush=True)
+
+
+def remote_mode(r):
+    if not r.get("conversion_enabled", True):
+        return "off"
+    return "auto" if r.get("auto_mode") else "always"
+
+
+def controls(h):
+    """이번 조각에 쓸 (목소리, 세기, 켜기, 자동, 대시보드 방식 auto/always/off 또는 None). 대시보드 설정이 있으면 그것을, 없으면 화면 버튼(요청 머리글)을."""
+    voice = VOICES.get(h.get("X-Voice"), next(iter(VOICES.values())))
+    alpha = float(np.clip(float(h.get("X-Alpha", 0)), 0.0, 0.8))
+    on, auto = h.get("X-On", "1") == "1", h.get("X-Auto", "0") == "1"
+    r = REMOTE
+    if not r:
+        return voice, alpha, on, auto, None
+    mode = remote_mode(r)
+    if mode == "auto" and not ALL:          # 판별기 없이 "화날 때만"은 못 하므로 항상 켬
+        mode = "always"
+    voice = VOICES.get(r.get("voice_id"), voice)
+    if "strength" in r:
+        alpha = round(float(np.clip(float(r["strength"]), 0.0, 1.0)) * 0.8, 2)   # 대시보드 0~100% = 이 엔진 세기 0~0.8
+    return voice, alpha, mode == "always", mode == "auto", mode
 
 
 def phone(x):
@@ -266,16 +329,17 @@ class Handler(BaseHTTPRequestHandler):
             chunk = np.frombuffer(raw, dtype=np.float32)
             if sid not in SESSIONS or len(chunk) != CH:
                 self._send(400, b"bad request", "text/plain"); return
-            voice = VOICES.get(self.headers.get("X-Voice"), next(iter(VOICES.values())))
-            alpha = float(np.clip(float(self.headers.get("X-Alpha", 0)), 0.0, 0.8))
+            voice, alpha, on, auto, remote = controls(self.headers)
             t0 = time.perf_counter()
             with LOCK:
-                y = SESSIONS[sid].step(chunk, voice, alpha, self.headers.get("X-Mean", "1") == "1", self.headers.get("X-On", "1") == "1",
-                                       self.headers.get("X-Auto", "0") == "1")
+                y = SESSIONS[sid].step(chunk, voice, alpha, self.headers.get("X-Mean", "1") == "1", on, auto)
             ms = (time.perf_counter() - t0) * 1000
             if SESSIONS[sid].ev is not None:
-                SESSIONS[sid].emit(self.headers.get("X-On", "1") == "1" or self.headers.get("X-Auto", "0") == "1", alpha, ms)
+                SESSIONS[sid].emit(on or auto, alpha, ms)
             extra = {"X-Ms": f"{ms:.0f}"}
+            if remote:                                               # 화면이 버튼을 대시보드 설정에 맞춰 보여 주게
+                extra.update({"X-Remote": remote, "X-Remote-Alpha": f"{alpha:.2f}",
+                              "X-Remote-Voice": next(k for k, v in VOICES.items() if v is voice)})
             if ALL:                                                  # 화면 표시용: 분노 확률·기준·판단 방식·변환 켜짐·묵음
                 st = SESSIONS[sid].info
                 extra.update({"X-Anger": f"{st.get('p', -1):.3f}", "X-Thr": f"{st.get('thr', J_EARLY):.2f}", "X-Mode": st.get("mode", "wait"),
@@ -315,6 +379,9 @@ if __name__ == "__main__":
         except EOFError:
             pass
         sys.exit(1)
+    if os.environ.get("KAFKA_BOOTSTRAP") and os.environ.get("FOLLOW_DASHBOARD", "1") != "0":
+        threading.Thread(target=follow_dashboard, daemon=True).start()
+        print(f"대시보드 설정 따르기 켜짐: agent.control의 {AGENT_ID} 설정을 화면 버튼보다 우선", flush=True)
     print(f"준비 완료 → {url} (이 창을 닫으면 서버가 꺼집니다)", flush=True)
     if os.environ.get("NO_BROWSER") != "1":
         threading.Timer(1.0, lambda: open_browser(url)).start()

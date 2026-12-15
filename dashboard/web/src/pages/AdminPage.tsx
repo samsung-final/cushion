@@ -39,6 +39,7 @@ export default function AdminPage() {
   const [lastAlert, setLastAlert] = useState<{ a: Alert; latencyMs: number } | null>(null);
   const [feed, setFeed] = useState<{ a: Alert; at: number; acked: boolean }[]>([]);   // 실시간 알림 자리(최근 30건)
   const [mins, setMins] = useState<MinuteRow[]>([]);
+  const [pipe, setPipe] = useState<{ flink: string; dead_letters: number } | null>(null);
   const [loadErr, setLoadErr] = useState<string | null>(null);
   const names = useRef(new Map<string, string>());   // 알림에 이름을 붙이려고. 알림 연결을 2초마다 다시 맺지 않게 ref로 둠
 
@@ -60,6 +61,14 @@ export default function AdminPage() {
     const t = window.setInterval(reload, 2000);
     return () => window.clearInterval(t);
   }, [reload]);
+
+  // 데이터 처리(Flink)가 멈추면 알림·현황이 모두 멈추므로 10초마다 확인해 맨 위에 띄운다
+  useEffect(() => {
+    const load = () => api.pipeline().then(setPipe).catch(() => setPipe(null));
+    load();
+    const t = window.setInterval(load, 10000);
+    return () => window.clearInterval(t);
+  }, []);
 
   // 분 단위 노출은 1분마다 한 칸씩 늘어나므로 30초마다만 읽는다
   useEffect(() => {
@@ -104,6 +113,7 @@ export default function AdminPage() {
   const critical = rows.filter((x) => x.k.level === "critical").length;
   const warning = rows.filter((x) => x.k.level === "warning").length;
   const openTotal = live.reduce((s, r) => s + r.open_actions, 0);   // 목록(최근 50건)이 아니라 상담원별 전체 대기 건수의 합
+  const pipeOk = pipe?.flink === "RUNNING";
   const shown = queue === "todo" ? prot.filter((p) => p.status !== "done") : prot;
 
   return (
@@ -118,6 +128,11 @@ export default function AdminPage() {
         <div className={openTotal ? "alert" : undefined}>처리할 조치<b>{openTotal}건</b></div>
         <div>오늘 폭언 노출 합계<b>{Math.round(live.reduce((s, r) => s + (r.abuse_ms_today ?? 0), 0) / 60000)}분</b></div>
         <div>오늘 통화<b>{live.reduce((s, r) => s + (r.calls_today ?? 0), 0)}건</b></div>
+        <div className={pipeOk ? undefined : "alert"} title="Flink 작업 상태. 멈추면 data-platform/flink/resubmit.sh로 다시 띄운다">
+          데이터 처리<b>{pipe === null ? "확인 불가" : pipeOk ? "정상" : "멈춤"}</b>
+          {pipe !== null && (pipe.dead_letters > 0 ? <small style={{ color: "#9a6a00" }}>못 넣은 기록 {pipe.dead_letters}건</small>
+            : !pipeOk && <small>{pipe.flink}</small>)}
+        </div>
         <div className="clock">
           <b>{hms(now)}</b>
           {loadErr ? <span style={{ color: "var(--c-critical)" }}>연결 끊김: 백엔드(8000)·DB 확인</span>

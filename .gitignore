@@ -32,3 +32,6 @@ node_modules/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Databricks 배포 묶음의 로컬 상태(배포 기록·토큰 캐시)
+.databricks/
