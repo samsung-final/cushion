@@ -1,0 +1,18 @@
+# 쿠션 모델 운영(Databricks): 사내에서 올린 모델 지표 → Bronze → Gold → 모델 대시보드.
+# 배포: data-platform/databricks 에서 `databricks bundle deploy`, 실행: `databricks bundle run model_metrics_job`
+# 지표 파일은 data-platform/metrics/export_model_metrics.py가 /Volumes/workspace/cushion/metrics_in/ 에 올린다.
+bundle:
+  name: cushion-mlops
+
+include:
+  - resources/*.yml
+
+variables:
+  warehouse_id:
+    lookup:
+      warehouse: Serverless Starter Warehouse
+
+targets:
+  dev:
+    default: true
+    mode: development

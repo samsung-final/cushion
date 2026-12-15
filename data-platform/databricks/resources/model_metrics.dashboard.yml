@@ -1,0 +1,8 @@
+resources:
+  dashboards:
+    model_metrics_dashboard:
+      display_name: 쿠션 모델 성능
+      file_path: ../src/model_metrics.lvdash.json
+      warehouse_id: ${var.warehouse_id}
+      dataset_catalog: workspace
+      dataset_schema: cushion

@@ -1,0 +1,944 @@
+{
+  "datasets": [
+    {
+      "name": "ds_metrics",
+      "displayName": "모델 지표(Gold)",
+      "queryLines": [
+        "SELECT day, run_mode, calls, talk_minutes, wrong_conversion_rate, wrong_mute_rate, wrong_threat_rate, ",
+        "report_rate, warned_termination_rate, mutes_per_hour, threats_per_hour, stats_coverage, anger_ratio, conversion_applied_ratio, agent_off_ratio, latency_avg_ms, slow_segment_ratio, ",
+        "judge_ver, converter_ver, vocoder_ver, kws_ver, ",
+        "CASE WHEN run_mode = 'replay' THEN concat(model_combo, ' (시연 데이터)') ELSE model_combo END AS series ",
+        "FROM metrics_gold ORDER BY day"
+      ],
+      "columns": [
+        {
+          "displayName": "잘못 바뀜 비율",
+          "description": "상담원이 '잘못 바뀜'을 누른 통화 비율(통화 수 가중)",
+          "expression": "SUM(`wrong_conversion_rate` * `calls`) / SUM(`calls`)"
+        },
+        {
+          "displayName": "잘못 가림 비율",
+          "description": "욕설 묵음이 잘못됐다고 누른 통화 비율(통화 수 가중)",
+          "expression": "SUM(`wrong_mute_rate` * `calls`) / SUM(`calls`)"
+        },
+        {
+          "displayName": "신고 비율",
+          "description": "상담원이 폭언 신고한 통화 비율(통화 수 가중)",
+          "expression": "SUM(`report_rate` * `calls`) / SUM(`calls`)"
+        }
+      ]
+    }
+  ],
+  "pages": [
+    {
+      "name": "overview",
+      "displayName": "모델 성능",
+      "pageType": "PAGE_TYPE_CANVAS",
+      "layoutVersion": "GRID_V1",
+      "layout": [
+        {
+          "widget": {
+            "name": "header",
+            "multilineTextboxSpec": {
+              "lines": [
+                "## 쿠션 모델 성능\n",
+                "\n",
+                "사내에서 올라온 모델 버전 조합별 하루 지표(상담원·통화 정보 없음). 판별기·변환·보코더·욕설 필터 버전이 바뀌면 선이 나뉜다. '시연 데이터'는 가상 통화 생성기 기록."
+              ]
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0,
+            "width": 12,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "kpi-calls",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_metrics",
+                  "disaggregated": false,
+                  "fields": [
+                    {
+                      "name": "sum(calls)",
+                      "expression": "SUM(`calls`)"
+                    },
+                    {
+                      "name": "daily(day)",
+                      "expression": "DATE_TRUNC(\"DAY\", `day`)"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "sum(calls)",
+                  "displayName": "통화 수",
+                  "format": {
+                    "type": "number",
+                    "abbreviation": "compact",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 1
+                    }
+                  }
+                },
+                "period": {
+                  "fieldName": "daily(day)"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "통화 수"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 2,
+            "width": 3,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "kpi-wrong-conversion",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_metrics",
+                  "disaggregated": false,
+                  "fields": [
+                    {
+                      "name": "measure(잘못 바뀜 비율)",
+                      "expression": "MEASURE(`잘못 바뀜 비율`)"
+                    },
+                    {
+                      "name": "daily(day)",
+                      "expression": "DATE_TRUNC(\"DAY\", `day`)"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "measure(잘못 바뀜 비율)",
+                  "displayName": "잘못 바뀜 비율",
+                  "format": {
+                    "type": "number-percent",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 2
+                    }
+                  }
+                },
+                "period": {
+                  "fieldName": "daily(day)"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "잘못 바뀜 비율"
+              }
+            }
+          },
+          "position": {
+            "x": 3,
+            "y": 2,
+            "width": 3,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "kpi-wrong-mute",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_metrics",
+                  "disaggregated": false,
+                  "fields": [
+                    {
+                      "name": "measure(잘못 가림 비율)",
+                      "expression": "MEASURE(`잘못 가림 비율`)"
+                    },
+                    {
+                      "name": "daily(day)",
+                      "expression": "DATE_TRUNC(\"DAY\", `day`)"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "measure(잘못 가림 비율)",
+                  "displayName": "잘못 가림 비율",
+                  "format": {
+                    "type": "number-percent",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 2
+                    }
+                  }
+                },
+                "period": {
+                  "fieldName": "daily(day)"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "잘못 가림 비율"
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 2,
+            "width": 3,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "kpi-report",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_metrics",
+                  "disaggregated": false,
+                  "fields": [
+                    {
+                      "name": "measure(신고 비율)",
+                      "expression": "MEASURE(`신고 비율`)"
+                    },
+                    {
+                      "name": "daily(day)",
+                      "expression": "DATE_TRUNC(\"DAY\", `day`)"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "measure(신고 비율)",
+                  "displayName": "신고 비율",
+                  "format": {
+                    "type": "number-percent",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 2
+                    }
+                  }
+                },
+                "period": {
+                  "fieldName": "daily(day)"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "신고 비율"
+              }
+            }
+          },
+          "position": {
+            "x": 9,
+            "y": 2,
+            "width": 3,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "line-wrong-conversion-rate",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_metrics",
+                  "disaggregated": true,
+                  "fields": [
+                    {
+                      "name": "day",
+                      "expression": "`day`"
+                    },
+                    {
+                      "name": "wrong_conversion_rate",
+                      "expression": "`wrong_conversion_rate`"
+                    },
+                    {
+                      "name": "series",
+                      "expression": "`series`"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "line",
+              "encodings": {
+                "x": {
+                  "fieldName": "day",
+                  "scale": {
+                    "type": "temporal"
+                  },
+                  "displayName": "날짜"
+                },
+                "y": {
+                  "fieldName": "wrong_conversion_rate",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "잘못 바뀜 비율(판별기 오탐)",
+                  "format": {
+                    "type": "number-percent",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 2
+                    }
+                  }
+                },
+                "color": {
+                  "fieldName": "series",
+                  "scale": {
+                    "type": "categorical"
+                  },
+                  "displayName": "모델 조합"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "잘못 바뀜 비율(판별기 오탐)"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 5,
+            "width": 6,
+            "height": 5
+          }
+        },
+        {
+          "widget": {
+            "name": "line-wrong-mute-rate",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_metrics",
+                  "disaggregated": true,
+                  "fields": [
+                    {
+                      "name": "day",
+                      "expression": "`day`"
+                    },
+                    {
+                      "name": "wrong_mute_rate",
+                      "expression": "`wrong_mute_rate`"
+                    },
+                    {
+                      "name": "series",
+                      "expression": "`series`"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "line",
+              "encodings": {
+                "x": {
+                  "fieldName": "day",
+                  "scale": {
+                    "type": "temporal"
+                  },
+                  "displayName": "날짜"
+                },
+                "y": {
+                  "fieldName": "wrong_mute_rate",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "잘못 가림 비율(욕설 필터 오탐)",
+                  "format": {
+                    "type": "number-percent",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 2
+                    }
+                  }
+                },
+                "color": {
+                  "fieldName": "series",
+                  "scale": {
+                    "type": "categorical"
+                  },
+                  "displayName": "모델 조합"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "잘못 가림 비율(욕설 필터 오탐)"
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 5,
+            "width": 6,
+            "height": 5
+          }
+        },
+        {
+          "widget": {
+            "name": "line-report-rate",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_metrics",
+                  "disaggregated": true,
+                  "fields": [
+                    {
+                      "name": "day",
+                      "expression": "`day`"
+                    },
+                    {
+                      "name": "report_rate",
+                      "expression": "`report_rate`"
+                    },
+                    {
+                      "name": "series",
+                      "expression": "`series`"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "line",
+              "encodings": {
+                "x": {
+                  "fieldName": "day",
+                  "scale": {
+                    "type": "temporal"
+                  },
+                  "displayName": "날짜"
+                },
+                "y": {
+                  "fieldName": "report_rate",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "폭언 신고 비율",
+                  "format": {
+                    "type": "number-percent",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 2
+                    }
+                  }
+                },
+                "color": {
+                  "fieldName": "series",
+                  "scale": {
+                    "type": "categorical"
+                  },
+                  "displayName": "모델 조합"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "폭언 신고 비율"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 10,
+            "width": 6,
+            "height": 5
+          }
+        },
+        {
+          "widget": {
+            "name": "line-mutes-per-hour",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_metrics",
+                  "disaggregated": true,
+                  "fields": [
+                    {
+                      "name": "day",
+                      "expression": "`day`"
+                    },
+                    {
+                      "name": "mutes_per_hour",
+                      "expression": "`mutes_per_hour`"
+                    },
+                    {
+                      "name": "series",
+                      "expression": "`series`"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "line",
+              "encodings": {
+                "x": {
+                  "fieldName": "day",
+                  "scale": {
+                    "type": "temporal"
+                  },
+                  "displayName": "날짜"
+                },
+                "y": {
+                  "fieldName": "mutes_per_hour",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "통화 1시간당 욕설 묵음",
+                  "format": {
+                    "type": "number",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 1
+                    }
+                  }
+                },
+                "color": {
+                  "fieldName": "series",
+                  "scale": {
+                    "type": "categorical"
+                  },
+                  "displayName": "모델 조합"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "통화 1시간당 욕설 묵음"
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 10,
+            "width": 6,
+            "height": 5
+          }
+        },
+        {
+          "widget": {
+            "name": "line-conversion-applied-ratio",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_metrics",
+                  "disaggregated": true,
+                  "fields": [
+                    {
+                      "name": "day",
+                      "expression": "`day`"
+                    },
+                    {
+                      "name": "conversion_applied_ratio",
+                      "expression": "`conversion_applied_ratio`"
+                    },
+                    {
+                      "name": "series",
+                      "expression": "`series`"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "line",
+              "encodings": {
+                "x": {
+                  "fieldName": "day",
+                  "scale": {
+                    "type": "temporal"
+                  },
+                  "displayName": "날짜"
+                },
+                "y": {
+                  "fieldName": "conversion_applied_ratio",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "화남 중 실제 변환한 비율",
+                  "format": {
+                    "type": "number-percent",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 2
+                    }
+                  }
+                },
+                "color": {
+                  "fieldName": "series",
+                  "scale": {
+                    "type": "categorical"
+                  },
+                  "displayName": "모델 조합"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "화남 중 실제 변환한 비율"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 15,
+            "width": 6,
+            "height": 5
+          }
+        },
+        {
+          "widget": {
+            "name": "line-latency-avg-ms",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_metrics",
+                  "disaggregated": true,
+                  "fields": [
+                    {
+                      "name": "day",
+                      "expression": "`day`"
+                    },
+                    {
+                      "name": "latency_avg_ms",
+                      "expression": "`latency_avg_ms`"
+                    },
+                    {
+                      "name": "series",
+                      "expression": "`series`"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "line",
+              "encodings": {
+                "x": {
+                  "fieldName": "day",
+                  "scale": {
+                    "type": "temporal"
+                  },
+                  "displayName": "날짜"
+                },
+                "y": {
+                  "fieldName": "latency_avg_ms",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "displayName": "조각 처리 시간 평균(ms, 240 넘으면 실시간 못 따라감)",
+                  "format": {
+                    "type": "number",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 0
+                    }
+                  }
+                },
+                "color": {
+                  "fieldName": "series",
+                  "scale": {
+                    "type": "categorical"
+                  },
+                  "displayName": "모델 조합"
+                }
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "조각 처리 시간 평균(ms, 240 넘으면 실시간 못 따라감)"
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 15,
+            "width": 6,
+            "height": 5
+          }
+        },
+        {
+          "widget": {
+            "name": "detail-table",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "ds_metrics",
+                  "disaggregated": true,
+                  "fields": [
+                    {
+                      "name": "day",
+                      "expression": "`day`"
+                    },
+                    {
+                      "name": "series",
+                      "expression": "`series`"
+                    },
+                    {
+                      "name": "calls",
+                      "expression": "`calls`"
+                    },
+                    {
+                      "name": "wrong_conversion_rate",
+                      "expression": "`wrong_conversion_rate`"
+                    },
+                    {
+                      "name": "wrong_mute_rate",
+                      "expression": "`wrong_mute_rate`"
+                    },
+                    {
+                      "name": "wrong_threat_rate",
+                      "expression": "`wrong_threat_rate`"
+                    },
+                    {
+                      "name": "report_rate",
+                      "expression": "`report_rate`"
+                    },
+                    {
+                      "name": "warned_termination_rate",
+                      "expression": "`warned_termination_rate`"
+                    },
+                    {
+                      "name": "mutes_per_hour",
+                      "expression": "`mutes_per_hour`"
+                    },
+                    {
+                      "name": "threats_per_hour",
+                      "expression": "`threats_per_hour`"
+                    },
+                    {
+                      "name": "conversion_applied_ratio",
+                      "expression": "`conversion_applied_ratio`"
+                    },
+                    {
+                      "name": "agent_off_ratio",
+                      "expression": "`agent_off_ratio`"
+                    },
+                    {
+                      "name": "latency_avg_ms",
+                      "expression": "`latency_avg_ms`"
+                    },
+                    {
+                      "name": "stats_coverage",
+                      "expression": "`stats_coverage`"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "day",
+                    "displayName": "날짜"
+                  },
+                  {
+                    "fieldName": "series",
+                    "displayName": "모델 조합"
+                  },
+                  {
+                    "fieldName": "calls",
+                    "displayName": "통화"
+                  },
+                  {
+                    "fieldName": "wrong_conversion_rate",
+                    "displayName": "잘못 바뀜",
+                    "format": {
+                      "type": "number-percent",
+                      "decimalPlaces": {
+                        "type": "max",
+                        "places": 2
+                      }
+                    }
+                  },
+                  {
+                    "fieldName": "wrong_mute_rate",
+                    "displayName": "잘못 가림",
+                    "format": {
+                      "type": "number-percent",
+                      "decimalPlaces": {
+                        "type": "max",
+                        "places": 2
+                      }
+                    }
+                  },
+                  {
+                    "fieldName": "wrong_threat_rate",
+                    "displayName": "협박 오알림",
+                    "format": {
+                      "type": "number-percent",
+                      "decimalPlaces": {
+                        "type": "max",
+                        "places": 2
+                      }
+                    }
+                  },
+                  {
+                    "fieldName": "report_rate",
+                    "displayName": "신고",
+                    "format": {
+                      "type": "number-percent",
+                      "decimalPlaces": {
+                        "type": "max",
+                        "places": 2
+                      }
+                    }
+                  },
+                  {
+                    "fieldName": "warned_termination_rate",
+                    "displayName": "경고 후 종료",
+                    "format": {
+                      "type": "number-percent",
+                      "decimalPlaces": {
+                        "type": "max",
+                        "places": 2
+                      }
+                    }
+                  },
+                  {
+                    "fieldName": "mutes_per_hour",
+                    "displayName": "시간당 묵음"
+                  },
+                  {
+                    "fieldName": "threats_per_hour",
+                    "displayName": "시간당 협박 감지"
+                  },
+                  {
+                    "fieldName": "conversion_applied_ratio",
+                    "displayName": "변환 적용",
+                    "format": {
+                      "type": "number-percent",
+                      "decimalPlaces": {
+                        "type": "max",
+                        "places": 2
+                      }
+                    }
+                  },
+                  {
+                    "fieldName": "agent_off_ratio",
+                    "displayName": "상담원이 끔",
+                    "format": {
+                      "type": "number-percent",
+                      "decimalPlaces": {
+                        "type": "max",
+                        "places": 2
+                      }
+                    }
+                  },
+                  {
+                    "fieldName": "latency_avg_ms",
+                    "displayName": "처리 ms"
+                  },
+                  {
+                    "fieldName": "stats_coverage",
+                    "displayName": "조각 집계 있는 통화",
+                    "format": {
+                      "type": "number-percent",
+                      "decimalPlaces": {
+                        "type": "max",
+                        "places": 2
+                      }
+                    }
+                  }
+                ]
+              },
+              "frame": {
+                "showTitle": true,
+                "title": "날짜·모델 조합별 지표"
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 20,
+            "width": 12,
+            "height": 6
+          }
+        }
+      ]
+    }
+  ],
+  "uiSettings": {
+    "theme": {
+      "canvasBackgroundColor": {
+        "light": "#F6F7F9",
+        "dark": "#1F272D"
+      },
+      "widgetBackgroundColor": {
+        "light": "#FFFFFF",
+        "dark": "#11171C"
+      },
+      "widgetBorderColor": {
+        "light": "#FFFFFF",
+        "dark": "#11171C"
+      },
+      "fontColor": {
+        "light": "#1B2430",
+        "dark": "#E8ECF0"
+      },
+      "selectionColor": {
+        "light": "#2272B4",
+        "dark": "#8ACAFF"
+      },
+      "visualizationColors": [
+        "#0072B2",
+        "#E69F00",
+        "#009E73",
+        "#CC79A7",
+        "#D55E00",
+        "#56B4E9"
+      ],
+      "widgetHeaderAlignment": "LEFT"
+    }
+  }
+}
