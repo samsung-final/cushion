@@ -131,7 +131,7 @@
 ```json
 {"schema_version":1,"event_id":"0f8c…","event_type":"anger_score","event_time":"2026-12-12T03:15:20.250Z",
  "call_id":"call-sim-000123","agent_id":"agent-007","run_mode":"replay",
- "models":{"judge":"judge3-v1","converter":"conv-ko-team2","vocoder":"knnvc-hifigan","kws":"kws-v12"},
+ "models":{"judge":"judge3-v1","converter":"conv-ko-team2","vocoder":"knnvc-hifigan","kws":"kws-v12.1"},
  "segment_seq":41,"duration_ms":240,"anger_score":0.87,"judge_rule":"baseline","baseline_ready":true,
  "angry":true,"conversion_enabled":true,"conversion_applied":true,"strength":0.8,"latency_ms":118}
 ```

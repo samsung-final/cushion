@@ -10,7 +10,7 @@ import uuid
 from datetime import datetime, timezone
 
 SCHEMA_VERSION = 1
-MODELS = {"judge": "judge3-v1", "converter": "conv-ko-team2", "vocoder": "knnvc-hifigan", "kws": "kws-v12"}
+MODELS = {"judge": "judge3-v1", "converter": "conv-ko-team2", "vocoder": "knnvc-hifigan", "kws": "kws-v12.1"}
 
 
 def iso(t: datetime) -> str:
@@ -67,7 +67,7 @@ class CallEvents:
         self._send("call.lifecycle", "call_start", t, started_at=iso(t), recording_ref=self.ref)
 
     def segment(self, t, anger_score, judge_rule, baseline_ready, angry, conversion_enabled, conversion_applied, strength, latency_ms,
-                mute=False, kws_score=None, threat=False, threat_score=None):
+                mute=False, kws_score=None, threat=False, threat_score=None, threat_kid=None):
         f = dict(segment_seq=self.seq, duration_ms=self.chunk_ms)
         self._send("call.anger", "anger_score", t, **f, anger_score=None if anger_score is None else round(float(anger_score), 4),
                    judge_rule=judge_rule, baseline_ready=bool(baseline_ready), angry=bool(angry), conversion_enabled=bool(conversion_enabled),
@@ -77,7 +77,7 @@ class CallEvents:
             self._send("call.abuse", "abuse", t, **f, offset_ms=max(0, offset), kind="profanity", action="mute", keyword_id=None,
                        score=round(float(kws_score or 0), 4))
         if threat and not self.was_threat:
-            self._send("call.abuse", "abuse", t, **f, offset_ms=max(0, offset), kind="threat", action="alert", keyword_id=None,
+            self._send("call.abuse", "abuse", t, **f, offset_ms=max(0, offset), kind="threat", action="alert", keyword_id=threat_kid,
                        score=round(float(threat_score or 0), 4))
         self.was_mute, self.was_threat = bool(mute), bool(threat)
         self.seq += 1

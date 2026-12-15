@@ -6,8 +6,8 @@ evc/demo_stream.py와 같은 계산(그 파일에서 모델·화면만 떼어 �
 
 실행: 실행.bat 더블클릭 (처음 한 번은 설치·모델 내려받기로 10~20분)
 환경 변수: DEVICE(cuda/cpu, 기본 자동), CTX_SEC(WavLM 앞쪽 문맥, 기본 GPU 3초·CPU 1초), PORT(기본 7862)
-통합 시연: CUSHION_ALL=1이면 감정 판별기(models/judge3_full.pt)와 옆 filter/ 폴더의 욕설 필터를 같은 조각에 함께 돌린다
-  (분노면 자동으로 변환 켜기, 욕설 조각 묵음). KWS_RATE(욕설 문턱, 기본 1), JUDGE_EARLY·JUDGE_BASE(분노 기준, 기본 0.7·0.4), JUDGE_RMS(말로 볼 최소 음량, 기본 0.01)
+통합 시연: CUSHION_ALL=1이면 감정 판별기(models/judge3_full.pt)와 옆 kws/ 폴더(models/kws)의 욕설 필터를 같은 조각에 함께 돌린다
+  (분노면 자동으로 변환 켜기, 욕설 조각 묵음, 협박은 알림만). KWS_RATE(욕설 문턱, 기본 10), JUDGE_EARLY·JUDGE_BASE(분노 기준, 기본 0.7·0.4), JUDGE_RMS(말로 볼 최소 음량, 기본 0.01)
 통화 받아 적기(통합 시연에서만): STT=1이면 옆 stt/ 폴더(models/stt)로 고객 말을 덩어리마다 받아 적어, 화면(X-Ctx)과
   이벤트(call.transcript, KAFKA_BOOTSTRAP이 있을 때)로 보낸다. 욕도 그대로 적고 욕설 필터가 끈 말은 abuse="profanity".
   STT_PT(미세조정 가중치, 기본 stt/stt-v1.pt), STT_MODEL(원래 Whisper 폴더, 기본 stt/whisper-large-v3-turbo). 인터넷에서 받지 않는다.
@@ -84,16 +84,15 @@ for key in NAMES:
     VOICES[key] = dict(name=NAMES[key], pool=pool.to(DEVICE, PD), pool_n=F.normalize(pool, dim=-1).to(DEVICE, PD), mean=pool.mean(0).to(DEVICE))
     print(f"목표 목소리 {chr(64 + len(VOICES))} {NAMES[key]}: {len(pool) / 50 / 60:.1f}분", flush=True)
 
-# ---- 통합 시연(CUSHION_ALL=1): 같은 0.24초 조각에 감정 판별기와 욕설 필터(방현수·차희성, 옆 filter/ 폴더)를 함께 돌린다 ----
+# ---- 통합 시연(CUSHION_ALL=1): 같은 0.24초 조각에 감정 판별기와 욕설 필터(방현수·차희성, 옆 kws/ 폴더)를 함께 돌린다 ----
 ALL = os.environ.get("CUSHION_ALL") == "1"
 if ALL:
-    sys.path.insert(0, os.path.join(HERE, "..", "filter"))
+    sys.path[:0] = [os.path.join(HERE, "kws"), os.path.join(HERE, "..", "..", "models", "kws")]   # 묶음: 옆 kws/, 저장소: models/kws
     import kws_stream
     import torchaudio.functional as AF
 
-    _hub, torch.hub.load = torch.hub.load, (lambda *a, **k: knn)   # 욕설 필터도 변환과 같은 WavLM을 쓰게(GPU에 두 번 올리지 않음)
-    KWS = kws_stream.KwsFilter(rate=int(os.environ.get("KWS_RATE", 1)), device=DEVICE)   # 팀원이 직접 말하는 시연은 1 권장(filter/README.txt)
-    torch.hub.load = _hub
+    # 욕설 묵음 + 협박 알림(kws-v12.1). 변환과 같은 WavLM을 넘겨 GPU에 두 번 올리지 않음. KWS_RATE: 실제 통화에서 잘못된 묵음 시간당 횟수(1·5·10·20, 확정 10)
+    KWS = kws_stream.KwsFilter(rate=int(os.environ.get("KWS_RATE", 10)), device=DEVICE, wavlm=knn.wavlm)
     JUDGE = torch.load(os.path.join(HERE, "models/judge3_full.pt"), map_location=DEVICE)
     # 판별은 최근 3초 창을 통째로 WavLM에 넣어 12층 전체 평균(학습 때 한 마디 평균과 같게). 조각 끝 프레임만 모으면 분노를 못 잡았다(12/11: 통째 0.84 → 0.00).
     # 0.48초마다 판단 · 통화 초반 기준 0.7 · 차분한 창 6개(약 3초) 모이면 평소와 비교 · 분노를 잡으면 2초 동안 변환 유지
@@ -104,7 +103,7 @@ if ALL:
     J_BASE = float(os.environ.get("JUDGE_BASE", 0.4))
     J_RMS = float(os.environ.get("JUDGE_RMS", 0.01))          # 이보다 조용한 조각에서는 판단하지 않음
     RAMP = np.linspace(1, 0, 80, dtype=np.float32)            # 묵음 앞뒤 5ms 페이드
-    print(f"통합 시연: 감정 판별기 + 욕설 필터(문턱 rate={os.environ.get('KWS_RATE', 1)}) 켜짐", flush=True)
+    print(f"통합 시연: 감정 판별기 + 욕설 필터 {kws_stream.VERSION}(문턱 rate={os.environ.get('KWS_RATE', 10)}) 켜짐", flush=True)
 STT = None
 if ALL and os.environ.get("STT") == "1":
     sys.path[:0] = [os.path.join(HERE, "stt"), os.path.join(HERE, "..", "..", "models", "stt")]   # 묶음: 옆 stt/, 저장소: models/stt
@@ -245,7 +244,8 @@ class Stream:
         """조각 하나의 이벤트(call.anger, 묵음이면 call.abuse). 소리 처리 뒤에 보낸다."""
         st = self.info
         self.ev.segment(datetime.now(timezone.utc), st.get("p"), {"early": "early", "base": "baseline"}.get(st.get("mode"), "wait"),
-                        self.bn >= J_BASE_N, st["conv"], enabled, self.on >= 0.5, alpha, ms, mute=st["mute"], kws_score=st["kws"])
+                        self.bn >= J_BASE_N, st["conv"], enabled, self.on >= 0.5, alpha, ms, mute=st["mute"], kws_score=st["kws"],
+                        threat=st["threat"], threat_score=st["threat_score"], threat_kid=st["threat_kid"])
 
     def denoise(self, chunk):
         """잡음 제거. 상담원 화면에서 끄면(대시보드 denoise_enabled=false) 원래 소리를 같은 16ms 늦춰 내보내고,
@@ -286,9 +286,10 @@ class Stream:
             elif p1 < 0.5:               # 차분하다고 본 창만 평소 목소리로 모음
                 self.bsum += emb; self.bn += 1
             info = dict(p=p, p1=p1, thr=thr, mode=mode)
-        self.info = dict(info, mute=r["mute"], kws=r["score"], conv=self.hold > 0)
+        self.info = dict(info, mute=r["mute"], kws=r["score"], conv=self.hold > 0,
+                         threat=r["threat"], threat_score=r["threat_score"], threat_kid=r["threat_kid"])
         if self.stt is not None:                                      # 받아 적기는 원래 소리로(욕설 필터가 끈 조각인지만 같이 넘김)
-            self.texts += self.stt.push(chunk, r["mute"], r.get("threat", False))["texts"]
+            self.texts += self.stt.push(chunk, r["mute"], r["threat"])["texts"]
         return self.info
 
     def step(self, chunk, voice, alpha, match_mean, enabled, auto=False):
