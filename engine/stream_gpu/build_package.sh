@@ -9,6 +9,10 @@ HUB=${KNNVC_HUB:-$HOME/.cache/torch/hub/bshall_knn-vc_master}
 rm -rf "$O"; mkdir -p "$O/models" "$O/voices" "$O/knnvc"
 cp "$HERE/server.py" "$HERE/실행.bat" "$HERE/읽어주세요.txt" "$O/"
 cp "$ROOT/engine/events.py" "$O/"   # 통합 시연에서 KAFKA_BOOTSTRAP을 주면 이벤트를 보낸다
+mkdir -p "$O/kws"; cp "$ROOT/models/kws/kws_stream.py" "$O/kws/"   # 욕설 묵음·협박 알림(CUSHION_ALL=1일 때 씀)
+KWV=kws-v12.1   # 욕설 필터 버전(kws_stream.py의 VERSION과 같게). 가중치(670MB)는 git에 없고 팀 안에서 받음
+KWW=${KWS_WEIGHTS:-$ROOT/data/models/kws/$KWV.pt}
+if [ -f "$KWW" ]; then cp "$KWW" "$O/kws/$KWV.pt"; else echo "알림: 욕설 필터 가중치 $KWW 가 없어 묶음에서 CUSHION_ALL=1을 쓸 수 없음"; fi
 mkdir -p "$O/denoise"; cp "$ROOT/models/denoise/denoise_stream.py" "$O/denoise/"   # 잡음 제거(DENOISE=1일 때만 씀)
 DNV=denoise-v3   # 잡음 제거 버전(denoise_stream.py의 Denoiser.WEIGHTS와 같게). 가중치(5.6MB)는 git에 없고 팀 안에서 zip으로 받음
 DNW=${DN_WEIGHTS:-$ROOT/data/models/denoise/$DNV.pt}

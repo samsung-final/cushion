@@ -25,8 +25,8 @@ rem 대시보드 연결(KAFKA_BOOTSTRAP을 정했을 때)에는 Kafka 라이브�
 if defined KAFKA_BOOTSTRAP (
   ".venv\Scripts\python" -c "import confluent_kafka" 2>nul || ".venv\Scripts\python" -m pip install confluent-kafka
 )
-rem 통화 받아 적기(STT=1)에는 transformers가 필요(stt\requirements-extra.txt). 이미 있으면 건너뜀
-if "%STT%"=="1" (
+rem 욕설 필터(CUSHION_ALL=1)·통화 받아 적기(STT=1)에는 transformers가 필요(kws·stt의 requirements-extra.txt, 같은 버전). 이미 있으면 건너뜀
+if "%CUSHION_ALL%%STT%" neq "" (
   ".venv\Scripts\python" -c "import transformers" 2>nul || ".venv\Scripts\python" -m pip install -r stt\requirements-extra.txt
 )
 echo [2/2] 서버 시작. 처음 한 번은 모델 1.3GB를 내려받습니다.
