@@ -618,12 +618,12 @@ c4 = [0, 293, 586, 879]; w4 = 257; wd = '언제와요'
 v1 = wave(24, 142, 209, 38, True, O, .9, 'apw5') + ''.join(f'<path d="M{24 + 209 * k / 8:.0f},92 v100" stroke="#8fa3c2" stroke-width="1.4" stroke-dasharray="4 4"/>' for k in range(9))
 v2 = ''.join(chip(315 + k * 54, 84, 46, c, '#fbe3d3', '#a94f1e', 'none', 18, 42) + f'<path d="M{338 + k * 54},132 v18 m-5,-6 l5,6 l5,-6" fill="none" stroke="#5d8fdc" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>'
              + chip(315 + k * 54, 156, 46, c, '#d3e2fa', '#1d4e9e', 'none', 18, 42) for k, c in enumerate(wd))
-hit = {(1, 2), (2, 5), (3, 1), (0, 4)}
+hit = {(0, 1), (0, 4), (1, 2), (1, 6), (2, 0), (2, 5), (3, 1), (3, 4)}
 v3 = ''.join(f'<rect x="{608 + c * 31}" y="{84 + r * 30}" width="25" height="24" rx="5" fill="{B if (r, c) in hit else "#d3e0f4"}"/>' for r in range(4) for c in range(7))
 v4 = wave(903, 118, 209, 16, False, B, 2.2, 'apw6') + ''.join(chip(901 + k * 54, 156, 46, c, B, '#fff', 'none', 18, 42) for k, c in enumerate(wd))
 a23 = apage('목소리 변환', '말 내용은 그대로 두고 목소리만 차분하게 바꾸는 모델', '화난 목소리를 잘게 나눠 차분한 말투로 옮기고, 목표 목소리의 비슷한 조각으로 바꿔 다시 소리로 이음',
     stepc(c4[0], w4, 1, '잘게 나눈다', .2, v1, '화난 목소리를', '0.02초 조각으로 나눔') + arw('M260,148 H290', 'b', False, .3) + stepc(c4[1], w4, 2, '차분하게 옮긴다', .4, v2, '말은 그대로 두고', '화난 말투만 줄임')
-    + arw('M553,148 H583', 'b', False, .5) + stepc(c4[2], w4, 3, '비슷한 조각을 찾는다', .6, v3, '차분하게 녹음해 둔 목소리에서', '가장 비슷한 조각 4개를 섞음') + arw('M846,148 H876', 'b', False, .7)
+    + arw('M553,148 H583', 'b', False, .5) + stepc(c4[2], w4, 3, '비슷한 조각을 찾는다', .6, v3, '차분하게 녹음해 둔 목소리에서', '가장 비슷한 조각 8개를 섞음') + arw('M846,148 H876', 'b', False, .7)
     + stepc(c4[3], w4, 4, '소리로 잇는다', .8, v4, '같은 말을', '차분한 목소리로 들려줌')
     + stat(0, '0.99 → 0.22', '판별기가 본 화난 정도', '1에 가까울수록 화난 목소리', .8) + stat(394, '0.92', '목표 목소리와 비슷한 정도', '1에 가까울수록 비슷', .8)
     + stat(788, '1.8점 / 5점', '처음 만든 방식의 자연스러움', '기계음 문제로 녹음 조각을 쓰는 지금 방식으로 교체', .8, '#c0622b'))
@@ -669,7 +669,7 @@ cut('p2', r'<div class="src2">재연 통화:.*?</div>')
 cut('p2', r'<p>전화를 받는 쪽은 결국 귀로 다 듣습니다\..*?</p>')
 cut('p21', r'<div class="disc">재연 통화 녹음\..*?</div>')
 cut('p22', r'<div class="l1 pop"[^>]*>방금 보신 것</div>')
-order = [old(1), MG['p2'], p_team, p_sched, toc, old(3), old(4), old(5), old(6), old(9), old(10), old(12).replace('img_1215/agent_', 'img_1224/agent_'), old(13).replace('img_1215/admin.jpg', 'img_1224/admin.jpg').replace('위험 단계와 10분 폭언 노출 순 정렬', '위험 단계와 1시간 폭언 노출 순 정렬'),
+order = [old(1), MG['p2'], p_team, p_sched, toc, old(3), old(4), old(5).replace('<h3>일본 SoftVoice</h3>', '<h3>일본 소프트뱅크</h3>'), old(6), old(9), old(10), old(12).replace('img_1215/agent_', 'img_1224/agent_'), old(13).replace('img_1215/admin.jpg', 'img_1224/admin.jpg').replace('위험 단계와 10분 폭언 노출 순 정렬', '위험 단계와 1시간 폭언 노출 순 정렬'),
          p_arch, old(14), p_db, p_mdl, p_perf, p_eff, p_lim, MG['p21'], MG['p22'], old(19), apx, a22, a23, a24, a25, old(26), p_sv]
 N = len(order); assert N == 30   # 12/22 보조 기능(옛 11쪽) 뺌: 상황별 음성 처리와 겹침
 order = [re.sub(r'(class="pg tnum">)[^<]*(<)', lambda m, k=k: f'{m[1]}{k:02d} / {N}{m[2]}', x) for k, x in enumerate(order, 1)]
