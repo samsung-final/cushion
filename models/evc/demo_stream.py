@@ -160,7 +160,7 @@ async function pump(){if(busy)return;busy=true;
   try{const r=await fetch('/chunk?sid='+sid,{method:'POST',body:c.a.buffer,headers:{'X-Voice':$('voice').value,'X-Alpha':$('alpha').value,
     'X-Mean':$('mean').checked?'1':'0','X-On':$('on').checked?'1':'0','X-Auto':$('auto').checked?'1':'0'}});
    if(!r.ok)throw new Error('서버 '+r.status+': '+await r.text());
-   const o=new Float32Array(await r.arrayBuffer());got++;ms.push(+r.headers.get('X-Ms'));showAll(r.headers);syncRemote(r.headers);play(o,c.t);}
+   const o=new Float32Array(await r.arrayBuffer());got++;ms.push(+r.headers.get('X-Ms'));showAll(r.headers);syncRemote(r.headers);play(o,c.t-(+r.headers.get('X-Look')||0)/1000);}
   catch(e){$('msg').textContent='오류: '+e;}
   const a=ms.slice(-10),avg=a.reduce((x,y)=>x+y,0)/a.length;$('sMs').textContent=avg.toFixed(0)+'ms';
   $('sQ').textContent=q.length;$('sLat').textContent=lat.toFixed(2)+'초';}

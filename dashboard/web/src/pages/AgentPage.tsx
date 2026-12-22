@@ -4,7 +4,7 @@ import {
 import { notifications } from "@mantine/notifications";
 import { useEffect, useRef, useState } from "react";
 import {
-  Alert, angerLevel, api, elapsed, EXPOSURE_10M_MS, EXPOSURE_DAY_MS, KIND_LABEL, Me, min, RULE_LABEL, sec, STATE_LABEL, STATUS,
+  Alert, angerLevel, api, dur, elapsed, EXPOSURE_10M_MS, EXPOSURE_DAY_MS, KIND_LABEL, Me, min, RULE_LABEL, STATE_LABEL, STATUS,
   subscribeAlerts, Transcript, VOICES,
 } from "../api";
 import { useNow } from "../hooks/useNow";
@@ -216,7 +216,7 @@ export default function AgentPage() {
                 onClose={() => setAlerts((xs) => xs.filter((x) => x.action_id !== a.action_id))}>
                 {a.rule === "threat"
                   ? "협박으로 보이는 말이 감지됐습니다. 관리자에게 알렸고 이 통화 녹음은 보존됩니다. 필요하면 경고 후 통화를 종료하세요."
-                  : `${RULE_LABEL[a.rule] ?? a.rule}${a.evidence_ms ? ` ${sec(a.evidence_ms)}` : ""} 기준을 넘었습니다. 이번 통화가 끝나면 쉬어 주세요.`}
+                  : `${RULE_LABEL[a.rule] ?? a.rule}${a.evidence_ms ? ` ${dur(a.evidence_ms)}` : ""} 기준을 넘었습니다. 이번 통화가 끝나면 쉬어 주세요.`}
               </MAlert>
             ))}
           </div>
@@ -286,7 +286,7 @@ export default function AgentPage() {
           {/* 오늘 */}
           <div className="panel-head">오늘 <small className="num">통화 {me?.calls_today ?? 0}건, 신고 {me?.reports_today ?? 0}건</small></div>
           <div style={{ padding: "4px 12px 12px" }}>
-            <Meter label="최근 10분 폭언 노출" value={exp10} limit={EXPOSURE_10M_MS} text={`${sec(exp10)} / ${sec(EXPOSURE_10M_MS)}`} hint="기준을 넘으면 휴식을 권고합니다" />
+            <Meter label="최근 1시간 폭언 노출" value={exp10} limit={EXPOSURE_10M_MS} text={`${dur(exp10)} / ${dur(EXPOSURE_10M_MS)}`} hint="기준을 넘으면 휴식을 권고합니다" />
             <Meter label="오늘 폭언 노출" value={expDay} limit={EXPOSURE_DAY_MS} text={`${min(expDay)} / ${min(EXPOSURE_DAY_MS)}`} hint="기준을 넘으면 업무 전환을 권고합니다" />
           </div>
 

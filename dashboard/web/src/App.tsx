@@ -23,7 +23,16 @@ export default function App() {
   return (
     <div className="app">
       <header className="topbar">
-        <strong translate="no">쿠션</strong>
+        <strong translate="no">
+          <svg width="28" height="22" viewBox="0 0 48 37" aria-hidden="true">
+            <g fill="none" stroke="currentColor" strokeLinecap="round">
+              <path d="M6.1 21.5a18.2 18.2 0 0 1 35.8 0" strokeWidth="4.6" />
+              <path d="M6.2 24l1 7M41.8 24l-1 7" strokeWidth="6.8" />
+            </g>
+            <circle cx="24" cy="24" r="9.2" fill="#4a90ff" />
+          </svg>
+          쿠션
+        </strong>
         <nav aria-label="화면">
           {PAGES.map((p) => (
             <a key={p.id} href={`#${p.id}`} aria-current={page === p.id ? "page" : undefined}>{p.label}</a>

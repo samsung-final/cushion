@@ -49,9 +49,9 @@ services:
     environment:
       KAFKA_NODE_ID: 1
       KAFKA_PROCESS_ROLES: broker,controller
-      KAFKA_LISTENERS: INTERNAL://:29092,EXTERNAL://:9092,CONTROLLER://:9093
-      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:29092,EXTERNAL://localhost:9092
-      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_LISTENERS: INTERNAL://:29092,EXTERNAL://:9092,REMOTE://:9094,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:29092,EXTERNAL://localhost:9092,REMOTE://${CUSHION_REMOTE_HOST:-127.0.0.1}:9094
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,EXTERNAL:PLAINTEXT,REMOTE:PLAINTEXT,CONTROLLER:PLAINTEXT
       KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
       KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
       KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
@@ -61,8 +61,12 @@ services:
       KAFKA_LOG_RETENTION_HOURS: 168
       KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"   # 토픽은 kafka-init이 정해진 것만 만든다
       KAFKA_HEAP_OPTS: -Xms256m -Xmx512m
+      KAFKA_LOG_DIRS: /var/lib/kafka/data   # 없으면 기본값 /tmp/kraft-combined-logs라 컨테이너를 다시 만들 때 토픽이 지워짐
     ports:
       - "127.0.0.1:9092:9092"          # 엔진·가상 통화 생성기는 localhost:9092로
+      # 다른 PC(그래픽카드 PC)의 엔진: CUSHION_REMOTE_HOST=Tailscale 주소로 띄우고 kafka/remote_forward.py로 그 주소:9094를 여기로 이어 줌
+      # (WSL mirrored 모드에서는 Docker가 연 포트가 다른 PC에서 안 닿음, 12/15 확인)
+      - "127.0.0.1:9094:9094"
     volumes:
       - kafkadata:/var/lib/kafka/data
     mem_limit: 1g

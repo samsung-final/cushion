@@ -2,7 +2,7 @@ import { Button, SegmentedControl, Text } from "@mantine/core";
 import { notifications } from "@mantine/notifications";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  Alert, angerLevel, api, elapsed, EXPOSURE_10M_MS, KIND_LABEL, LiveRow, min, MinuteRow, ProtectionRow, RULE_LABEL, sec, STATE_LABEL, STATUS,
+  Alert, angerLevel, api, elapsed, dur, EXPOSURE_10M_MS, KIND_LABEL, LiveRow, min, MinuteRow, ProtectionRow, RULE_LABEL, sec, STATE_LABEL, STATUS,
   subscribeAlerts,
 } from "../api";
 import { useNow } from "../hooks/useNow";
@@ -16,14 +16,14 @@ import { useNow } from "../hooks/useNow";
 type Risk = "critical" | "warning" | "none";
 const RISK_ORDER: Record<Risk, number> = { critical: 0, warning: 1, none: 2 };
 
-// 위험은 지금 상태로만 정한다: 통화 중 고객이 화났거나, 최근 10분 노출이 기준을 넘으면 빨강. 그 아래 단계면 노랑.
+// 위험은 지금 상태로만 정한다: 통화 중 고객이 화났거나, 최근 1시간 노출이 기준을 넘으면 빨강. 그 아래 단계면 노랑.
 // 처리 안 한 조치는 대기열에서 다루므로 칸 색에 넣지 않는다(쌓이면 모든 칸이 빨개져 아무것도 못 알아봄)
 function risk(r: LiveRow): { level: Risk; why: string } {
   const anger = r.state === "in_call" ? r.anger_now ?? 0 : 0;
-  if (r.abuse_ms_10m >= EXPOSURE_10M_MS) return { level: "critical", why: `10분 노출 ${sec(r.abuse_ms_10m)}` };
+  if (r.abuse_ms_10m >= EXPOSURE_10M_MS) return { level: "critical", why: `1시간 노출 ${dur(r.abuse_ms_10m)}` };
   if (anger >= 0.7) return { level: "critical", why: "고객 화남" };
   if (anger >= 0.4) return { level: "warning", why: "고객 주의" };
-  if (r.abuse_ms_10m >= EXPOSURE_10M_MS * 0.5) return { level: "warning", why: `10분 노출 ${sec(r.abuse_ms_10m)}` };
+  if (r.abuse_ms_10m >= EXPOSURE_10M_MS * 0.5) return { level: "warning", why: `1시간 노출 ${dur(r.abuse_ms_10m)}` };
   return { level: "none", why: "" };
 }
 
@@ -164,7 +164,7 @@ export default function AdminPage() {
         {/* 상담원 현황 표 */}
         <section className="panel fill" aria-label="상담원 현황">
           <div className="panel-head">
-            <span>상담원 현황 <small>위험한 순. 막대 끝이 10분 기준(60초)</small></span>
+            <span>상담원 현황 <small>위험한 순. 막대 끝이 1시간 기준(10분)</small></span>
             <span className="legend">
               <Legend swatch={{ background: "#eaf6ec", border: "1px solid #b9dcbf" }} label="통화 중" />
               <Legend swatch={{ background: "#eef0fb", border: "1px solid #c6cdee" }} label="휴식" />
@@ -178,7 +178,7 @@ export default function AdminPage() {
               <thead>
                 <tr>
                   <th>상담원</th><th>팀</th><th>상태</th><th className="r">경과</th><th>고객 감정</th><th>변환</th>
-                  <th style={{ width: "24%" }}>최근 10분 노출</th><th className="r">오늘 통화</th><th className="r">오늘 노출</th><th className="r">미처리</th><th>판단</th>
+                  <th style={{ width: "24%" }}>최근 1시간 노출</th><th className="r">오늘 통화</th><th className="r">오늘 노출</th><th className="r">미처리</th><th>판단</th>
                 </tr>
               </thead>
               <tbody>
@@ -199,7 +199,7 @@ export default function AdminPage() {
                           <span className="bar" aria-hidden="true">
                             <span style={{ width: `${Math.min(100, ratio * 100)}%`, background: ratio >= 1 ? STATUS.critical : ratio >= 0.5 ? STATUS.warning : STATUS.good }} />
                           </span>
-                          <span style={{ minWidth: 44, textAlign: "right" }}>{sec(r.abuse_ms_10m)}</span>
+                          <span style={{ minWidth: 44, textAlign: "right" }}>{dur(r.abuse_ms_10m)}</span>
                         </span>
                       </td>
                       <td className="r num">{r.calls_today}건</td>
@@ -234,7 +234,7 @@ export default function AdminPage() {
                 <span className="alarm-body">
                   <b>{names.current.get(a.agent_id) ?? a.agent_id}</b>{" "}
                   <span className="alarm-rule">{RULE_LABEL[a.rule] ?? a.rule}</span>
-                  {a.evidence_ms ? <span className="num"> {sec(a.evidence_ms)}</span> : null}
+                  {a.evidence_ms ? <span className="num"> {dur(a.evidence_ms)}</span> : null}
                   <span className="muted">, {KIND_LABEL[a.kind] ?? a.kind}</span>
                 </span>
                 {now - at < 20000 && !acked && <span className="alarm-new">새</span>}
@@ -267,7 +267,7 @@ export default function AdminPage() {
                       <td style={{ whiteSpace: "nowrap" }}><b>{p.display_name}</b> <span className="muted">{p.team.split(" ")[0]}</span></td>
                       <td>
                         <span style={{ fontWeight: 700, color: p.rule === "threat" ? "var(--c-critical)" : undefined }}>{RULE_LABEL[p.rule] ?? p.rule}</span>
-                        {p.evidence_ms ? <span className="num"> {sec(p.evidence_ms)}</span> : null}
+                        {p.evidence_ms ? <span className="num"> {dur(p.evidence_ms)}</span> : null}
                         <span className="muted">, {KIND_LABEL[p.kind] ?? p.kind}</span>
                       </td>
                       <td className="r" style={{ whiteSpace: "nowrap" }}>
@@ -316,7 +316,7 @@ function Seat({ r, now }: { r: LiveRow; now: number }) {
         {inCall && r.conversion_on && <span style={{ color: "var(--c-convert)", fontWeight: 700, marginLeft: "auto" }}>변환</span>}
       </div>
       <div className="num" style={{ marginTop: 3, color: RISK_COLOR[k.level], fontWeight: k.level === "none" ? 400 : 700 }}>
-        {k.why || (r.open_actions > 0 ? `미처리 조치 ${r.open_actions}건` : `10분 노출 ${sec(r.abuse_ms_10m)}`)}
+        {k.why || (r.open_actions > 0 ? `미처리 조치 ${r.open_actions}건` : `1시간 노출 ${dur(r.abuse_ms_10m)}`)}
       </div>
     </div>
   );

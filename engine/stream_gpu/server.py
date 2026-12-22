@@ -6,6 +6,7 @@ evc/demo_stream.py와 같은 계산(그 파일에서 모델·화면만 떼어 �
 
 실행: 실행.bat 더블클릭 (처음 한 번은 설치·모델 내려받기로 10~20분)
 환경 변수: DEVICE(cuda/cpu, 기본 자동), CTX_SEC(WavLM 앞쪽 문맥, 기본 GPU 3초·CPU 1초), PORT(기본 7862)
+더 듣고 바꾸기: LOOK_MS(기본 80, 20의 배수). 조각 끝소리를 뒤 80ms까지 듣고 바꿔 발음이 덜 뭉개지게 한다(출력도 그만큼 늦음, 0이면 끔)
 통합 시연: CUSHION_ALL=1이면 감정 판별기(models/judge3_full.pt)와 옆 kws/ 폴더(models/kws)의 욕설 필터를 같은 조각에 함께 돌린다
   (분노면 자동으로 변환 켜기, 욕설 조각 묵음, 협박은 알림만). KWS_RATE(욕설 문턱, 기본 10), JUDGE_EARLY·JUDGE_BASE(분노 기준, 기본 0.7·0.4), JUDGE_RMS(말로 볼 최소 음량, 기본 0.01)
 통화 받아 적기(통합 시연에서만): STT=1이면 옆 stt/ 폴더(models/stt)로 고객 말을 덩어리마다 받아 적어, 화면(X-Ctx)과
@@ -40,6 +41,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 DEVICE = os.environ.get("DEVICE") or ("cuda" if torch.cuda.is_available() else "cpu")
 SR, CH, HOP, CTX, CV_CTX, XF, K, N0 = 16000, 3840, 320, 8, 32, 320, 4, 100
 WIN = int(float(os.environ.get("CTX_SEC", 3 if DEVICE == "cuda" else 1)) * SR)
+LOOK = int(os.environ.get("LOOK_MS", 80)) // 20               # 조각 끝 뒤로 더 듣는 프레임 수(20ms씩). 12/16 거친 말투 시험 파일 글자 오류 23% → 13%
 PORT = int(os.environ.get("PORT", 7862))
 NAMES = {"kim": "김정찬", "choi": "최현서", "bang": "방현수", "cha": "차희성", "tts_m": "TTS 남성(인준)", "tts_f": "TTS 여성(선희)"}
 FADE = np.linspace(0, 1, XF, dtype=np.float32)
@@ -301,7 +303,8 @@ class Stream:
             chunk = self.denoise(chunk)
         self.buf = np.concatenate([self.buf, chunk])[-WIN:]
         with torch.inference_mode():
-            f = knn.get_features(torch.as_tensor(self.buf))[-CH // HOP:]
+            f = knn.get_features(torch.as_tensor(self.buf))
+            f = f[len(f) - CH // HOP - LOOK:len(f) - LOOK]           # 마지막 LOOK프레임은 뒤 소리로만 쓰고 다음 조각에서 바꿈
             self.hist = torch.cat([self.hist, f])[-(CV_CTX + len(f)):]
             c = f + alpha * (cv(self.hist[None])[0][-len(f):] - f)
             self.acc += c.sum(0); self.n += len(c)
@@ -312,16 +315,18 @@ class Stream:
             v, self.held = join(knn.hifigan(vin[None]).squeeze().float().cpu().numpy(), len(c) * HOP, self.held)
             self.vhist = vin[-CTX:]
         self.on += float(np.clip((1.0 if enabled else 0.0) - self.on, -0.25, 0.25))
-        seg = self.buf[len(self.buf) - len(v) - XF:len(self.buf) - XF]
+        lag = XF + LOOK * HOP                                        # 원래 소리도 변환된 소리와 같은 만큼 늦춰 섞음
+        seg = self.buf[len(self.buf) - len(v) - lag:len(self.buf) - lag]
         self.last = time.time()
         y = (v if self.on >= 1 else (1 - self.on) * seg + self.on * v).astype(np.float32)
         if ALL:                                                      # 욕설 조각은 소리를 끔(앞뒤 5ms 페이드)
             mute = self.info["mute"]
             if mute:
                 y = np.concatenate([y[:len(RAMP)] * (RAMP if not self.muted else 0), np.zeros(len(y) - len(RAMP), np.float32)])
-            elif self.muted:                                         # 잡음 제거로 늦어진 앞 16ms(DN_LAG)는 아직 욕설 조각의 끝이라 끔
-                y[:DN_LAG] = 0
-                y[DN_LAG:DN_LAG + len(RAMP)] *= RAMP[::-1]
+            elif self.muted:                                         # 잡음 제거(DN_LAG)·더 듣기(LOOK)로 늦어진 앞부분은 아직 욕설 조각의 끝이라 끔
+                late = DN_LAG + LOOK * HOP
+                y[:late] = 0
+                y[late:late + len(RAMP)] *= RAMP[::-1]
             self.muted = mute
         return y
 
@@ -374,7 +379,7 @@ class Handler(BaseHTTPRequestHandler):
                 if SESSIONS[sid].ev is not None:
                     for j in texts:
                         SESSIONS[sid].ev.transcript(datetime.now(timezone.utc), j["text"], j["offset_ms"], j["duration_ms"], j["abuse"])
-            extra = {"X-Ms": f"{ms:.0f}"}
+            extra = {"X-Ms": f"{ms:.0f}", "X-Look": str(LOOK * 20)}
             if remote:                                               # 화면이 버튼을 대시보드 설정에 맞춰 보여 주게
                 extra.update({"X-Remote": remote, "X-Remote-Alpha": f"{alpha:.2f}",
                               "X-Remote-Voice": next(k for k, v in VOICES.items() if v is voice)})

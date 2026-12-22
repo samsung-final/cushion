@@ -136,7 +136,7 @@ CREATE TABLE agent_status_live (
     anger_now      unit_real,                            -- NULL = 판단 전
     baseline_ready boolean        NOT NULL DEFAULT false,
     conversion_on  boolean        NOT NULL DEFAULT false,
-    abuse_ms_10m   integer        NOT NULL DEFAULT 0 CHECK (abuse_ms_10m BETWEEN 0 AND 600000),
+    abuse_ms_10m   integer        NOT NULL DEFAULT 0 CHECK (abuse_ms_10m BETWEEN 0 AND 3600000),   -- 직전 1시간 노출(이름은 예전 그대로)
     updated_at     timestamptz(3) NOT NULL,
     CHECK ((state = 'in_call') = (call_id IS NOT NULL))
 );
@@ -164,7 +164,7 @@ CREATE TABLE conversion_usage_1d (
 );
 
 CREATE TABLE protection_actions (
-    action_id       char(32)        PRIMARY KEY CHECK (action_id ~ '^[0-9a-f]{32}$'),   -- md5(agent, rule, 10분 구간)
+    action_id       char(32)        PRIMARY KEY CHECK (action_id ~ '^[0-9a-f]{32}$'),   -- md5(agent, rule, 시간 구간)
     agent_id        agent_id_t      NOT NULL REFERENCES agents,
     call_id         call_id_t       REFERENCES calls,    -- NULL = 하루 누적 규칙
     created_at      timestamptz(3)  NOT NULL,
