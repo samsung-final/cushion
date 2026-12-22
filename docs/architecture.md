@@ -393,7 +393,7 @@ Docker는 설치돼 있지 않다. Java 17이 있어 Kafka와 Flink는 바이너
 
 - [ ] Databricks Free Edition에서 노트북 → Volume 업로드가 되는지
 - [ ] Free Edition에서 Auto Loader(`AvailableNow`)가 도는지
-- [ ] Free Edition에서 MLflow 실험 기록·모델 등록이 되는지, 등록된 모델 파일을 사내로 내려받을 수 있는지
+- [x] Free Edition에서 MLflow 실험 기록·모델 등록이 되는지, 등록된 모델 파일을 사내로 내려받을 수 있는지 (12/22 확인, `data-platform/model_registry/`)
 - [ ] AI Hub 데이터를 외부 클라우드(Databricks, Colab)에 올려도 되는지 이용 약관 ([#9](https://github.com/samsung-final/cushion/issues/9))
 - [ ] Flink 1.20 + JDBC 커넥터 + PostgreSQL 연결
 - [x] 쿠션 엔진의 조각 단위 처리 시간: GPU(T4) 26ms, 노트북 CPU 0.5~0.6초 → 파일 재생 모드 추가

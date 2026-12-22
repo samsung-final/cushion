@@ -1,0 +1,56 @@
+{
+  "judge": {
+    "version_id": "judge3-v1",
+    "weights": "data/models/judge3/judge3_full.pt",
+    "upload_weights": false,
+    "description": "한국어 3단계 감정 판별기(분노 / 불안·당황 / 그 외). 수치는 시험 5,605개, 평소 목소리와 비교할 때 기준 0.4, 통화 초반 기준 0.7",
+    "source": "models/README.md",
+    "params": {"threshold_baseline": 0.4, "threshold_early": 0.7},
+    "metrics": {"anger_recall": 0.86, "distress_to_anger": 0.029, "other_to_anger": 0.094, "anger_recall_early": 0.67}
+  },
+  "converter": {
+    "version_id": "conv-ko-team2",
+    "weights": "data/models/converter_ko_team2/converter_ko.pt",
+    "upload_weights": false,
+    "description": "화난 목소리를 차분하게 옮기는 변환 모델. 수치는 세기 0.8, 목표 목소리 방식. 실시간 글자 오류율은 12~17%",
+    "source": "models/README.md",
+    "params": {"strength": 0.8, "knn_k": 4},
+    "metrics": {"anger_prob_before": 0.99, "anger_prob_after": 0.22, "stream_cer_low": 0.12, "stream_cer_high": 0.17}
+  },
+  "vocoder": {
+    "version_id": "knnvc-hifigan",
+    "weights": "~/.cache/torch/hub/checkpoints/prematch_g_02500000.pt",
+    "upload_weights": false,
+    "description": "kNN-VC 공개 보코더. 직접 학습하지 않았고 공개 저장소(bshall/knn-vc)에서 받는다",
+    "source": "https://github.com/bshall/knn-vc",
+    "params": {},
+    "metrics": {}
+  },
+  "kws": {
+    "version_id": "kws-v12.1",
+    "weights": "data/models/kws/kws-v12.1.pt",
+    "upload_weights": false,
+    "description": "욕설 묵음·협박 알림 필터. 실제 통화 욕 묵음 39.8%, 협박 낱말 문장 31/35",
+    "source": "models/kws/README.md",
+    "params": {"kws_rate": 10},
+    "metrics": {"real_call_profanity_mute": 0.398, "threat_sentence_recall": 0.886, "false_threat_per_hour": 0.42, "latency_avg_ms": 71}
+  },
+  "stt": {
+    "version_id": "stt-v1",
+    "weights": "data/models/stt/stt-v1.pt",
+    "upload_weights": false,
+    "description": "Whisper large-v3-turbo 미세 조정(LoRA 차이값). 글자 오류율은 최종 평가 세트",
+    "source": "models/stt/README.md",
+    "params": {"base_model": "openai/whisper-large-v3-turbo", "lora_r": 32, "lora_alpha": 64, "learning_rate": 5e-05, "steps": 1000},
+    "metrics": {"cer_119": 0.201, "cer_571": 0.100, "profanity_verbatim": 0.851, "latency_avg_ms": 382}
+  },
+  "denoise": {
+    "version_id": "denoise-v3",
+    "weights": "data/models/denoise/denoise-v3.pt",
+    "upload_weights": true,
+    "description": "실시간 잡음 제거(run3 28,000걸음). 공개 자료로만 학습해 가중치도 올린다",
+    "source": "models/denoise/README.md",
+    "params": {"steps": 28000, "delay_ms": 16},
+    "metrics": {"si_sdr_gain_synth_db": 7.45, "si_sdr_gain_scenes_db": 6.28, "si_sdr_gain_real_db": 5.97, "latency_avg_ms": 1.98}
+  }
+}
