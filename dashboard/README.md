@@ -1,6 +1,6 @@
 # dashboard
 
-쿠션 화면 세 가지. 운영 데이터는 사내 PostgreSQL에만 있다. 모델 버전별 성능 대시보드는 Databricks(데이터 인프라 담당).
+쿠션 화면 세 가지(상담원 화면, 관리자 상황판, Grafana 분석 화면). 운영 데이터는 사내 PostgreSQL에만 있다. 모델 버전별 성능 대시보드는 Databricks(데이터 인프라 담당).
 
 | 화면 | 주소 | 만든 도구 | 데이터 |
 |---|---|---|---|
@@ -13,11 +13,11 @@
 ## 화면 구성 원칙 (12/14 갱신)
 
 - **상담원 화면 = 오른쪽 패널(360px).** 상담원은 하루 종일 기존 상담 프로그램(CRM)을 보므로 쿠션은 옆에 붙는 패널만 더한다. 왼쪽 회색 영역은 CRM 자리 표시(가짜 고객 정보를 그리지 않음).
-  - 위에서부터: 어두운 머리 줄(상태·통화 시간) → "지금 통화" 이름-값 줄(듣는 소리, 고객 감정 3단계) → 고객 말 자막(STT, 지금 통화만·저장 안 함. 욕설·협박이 걸린 말은 가리지 않고 빨간 줄로 보이며 신고·경고 후 종료·"욕설 아님"(잘못 묵음 기록) 버튼) → 변환 방식 한 줄(화날 때만·항상·끄기) → 신고(사유 고르면 바로 전송) → 경고 후 통화 종료(`call.termination` 전송, 실제 끊기는 기존 전화 시스템) → 오늘 노출과 기준 막대(10분 60초, 하루 30분)
+  - 위에서부터: 어두운 머리 줄(상태·통화 시간) → "지금 통화" 이름-값 줄(듣는 소리, 고객 감정 3단계) → 고객 말 자막(STT, 지금 통화만·저장 안 함. 욕설·협박이 걸린 말은 가리지 않고 빨간 줄로 보이며 신고·경고 후 종료·"욕설 아님"(잘못 묵음 기록) 버튼) → 변환 방식 한 줄(화날 때만·항상·끄기) → 신고(사유 고르면 바로 전송) → 경고 후 통화 종료(`call.termination` 전송, 실제 끊기는 기존 전화 시스템) → 폭언 노출과 기준 막대(최근 1시간 중 10분, 하루 30분)
   - 알림은 통화를 가리는 팝업 대신 패널 위쪽 띠로, 상담원이 닫을 때까지 남김(협박은 빨간 띠, 나머지는 옅은 주황 띠)
 - **관리자 화면 = 상황판.** 벽 화면·두 번째 모니터용. **스크롤 없이 화면 높이에 꽉 맞춤**(넘치는 목록만 안에서 스크롤, 1100px 미만은 세로로 쌓임).
   - 맨 위: 상태 한 줄(통화 중, 대기·휴식, 변환 사용, 위험, 주의, 처리할 조치, 오늘 노출 합계, 오늘 통화, 시계)
-  - 왼쪽: 팀별 좌석(칸 바탕 = 상담 상태, 굵은 테두리 = 위험: 고객 화남·1시간 노출 10분 초과는 빨강, 주의·노출 절반은 노랑) → 상담원 현황 표(위험한 순, 10분 노출 막대) → 최근 1시간 분 단위 노출 표(한 줄 = 상담원, 한 칸 = 1분, 한 색 5단계 진하기, 오른쪽 끝 1시간 합계. `GET /api/admin/minutes`)
+  - 왼쪽: 팀별 좌석(칸 바탕 = 상담 상태, 굵은 테두리 = 위험: 고객 화남·1시간 노출 10분 초과는 빨강, 주의·노출 절반은 노랑) → 상담원 현황 표(위험한 순, 최근 1시간 노출 막대) → 최근 1시간 분 단위 노출 표(한 줄 = 상담원, 한 칸 = 1분, 한 색 5단계 진하기, 오른쪽 끝 1시간 합계. `GET /api/admin/minutes`)
   - 오른쪽: 실시간 알림 자리(화면을 연 뒤 들어온 알림 최근 30건, 협박은 빨간 줄, 20초 동안 "새" 표시, 바로 확인) → 보호 조치 대기열 표(확인·완료)
   - 알림은 떠다니는 팝업으로 띄우지 않는다(표를 가림). 팝업은 버튼 실패 같은 오류에만
   - 처리 안 한 조치는 칸 색에 넣지 않는다. 쌓이면 모든 칸이 빨개져 정말 위험한 사람을 못 찾는다. 칸·표에는 글자로만
@@ -25,8 +25,7 @@
 - 모양: 서체 Pretendard(패키지로 넣어 인터넷 없이도 나옴), 공통 색·선은 `src/styles.css`의 변수. 숫자는 자릿수 맞춤(`.num`). 모서리 작게, 그림자·그라데이션 없음. 보라색(`--c-convert`)은 "변환 중" 표시에만 쓴다.
 - 하루·주간 추이는 Grafana(분석 화면) 담당. 상황판에는 최근 1시간 분 단위 노출 표 하나만 둔다(선·막대 차트는 넣지 않음).
 
-**기존 DB를 쓰던 사람:** 화면에 필요한 칼럼이 뷰에 추가됐다. 한 번 실행:
-`docker exec -i cushion-postgres psql -U cushion -d cushion -v ON_ERROR_STOP=1 < data-platform/db/migrations/001_live_views.sql`
+**기존 DB를 쓰던 사람:** 아직 실행하지 않은 `data-platform/db/migrations/`의 파일을 번호 순서로 실행한다. 방법은 [data-platform/README.md](../data-platform/README.md)의 "기존 DB 갱신".
 
 ## 디자인 작업 (Kafka·Flink 없이)
 
@@ -69,9 +68,9 @@ cd data-platform
 docker compose up -d --build                     # PostgreSQL·Kafka·Flink·Grafana
 python3 db/seed/seed_fake.py --agents-only | docker exec -i cushion-postgres psql -U cushion -d cushion -q
 docker compose run --rm flink-sql
-KAFKA_BOOTSTRAP=localhost:9092 python3 ../engine/sim/call_simulator.py --agents 12 --minutes 10 --hot agent-001
+KAFKA_BOOTSTRAP=localhost:9092 python3 ../engine/sim/call_simulator.py --agents 12 --minutes 15 --hot agent-001
 ```
-그다음 위 2·3번(백엔드·화면). `agent-001`은 화난 고객만 받아 약 1분 뒤 휴식 권고 알림이 뜬다.
+그다음 위 2·3번(백엔드·화면). `agent-001`은 화난 고객만 받아 최근 1시간 노출이 10분을 넘으면 휴식 권고 알림이 뜬다(약 10분 뒤. `--minutes`를 15 이상으로 준다).
 
 ## 주소·포트
 
@@ -95,7 +94,7 @@ KAFKA_BOOTSTRAP=localhost:9092 python3 ../engine/sim/call_simulator.py --agents 
 **구조**
 - `web/src/main.tsx`: Mantine 테마(실행 색 `blue`, 서체 Pretendard, 작은 모서리)·알림 위치. 공통 색·선은 `web/src/styles.css` 변수.
 - `web/src/App.tsx`: 상단 메뉴. 페이지 전환은 주소 끝 `#agent` / `#admin`.
-- `web/src/pages/*.tsx`: 페이지 3개. 각 페이지가 `api.ts`의 함수로 데이터를 받는다.
+- `web/src/pages/*.tsx`: 상담원 화면과 관리자 화면. 각 페이지가 `api.ts`의 함수로 데이터를 받는다.
 - `web/src/api.ts`: 타입(`Me`, `LiveRow`, `ProtectionRow`, `Alert`), 백엔드 호출, 알림 WebSocket, 한글 라벨(`RULE_LABEL`, `KIND_LABEL`, `VOICES`).
 - UI 라이브러리: Mantine 7 (`@mantine/core`, `@mantine/notifications`, `@mantine/hooks`). 차트가 필요하면 `@mantine/charts`(Recharts 기반)를 추가한다.
 

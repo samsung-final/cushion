@@ -10,7 +10,7 @@
 | 입력 | `push(chunk)`: numpy float32, 16kHz 모노, 3840샘플(0.24초) |
 | 출력 | dict: `mute`(bool), `score`, `wavlm`, `ctc`(float), `threat`, `threat_start`(bool), `threat_score`(float), `threat_kid`(int, 21~25) |
 | 늦어지는 샘플 | 0 (계산 시간만) |
-| 처리 시간 (RTX 3050, 필터만) | 평균 71ms · 상위 5% 84ms · 최대 139ms · 240ms 넘김 0/2,312. 엔진 전체 시간은 재지 않음 |
+| 처리 시간 (RTX 3050, 필터만) | 평균 71ms · 상위 5% 84ms · 최대 139ms · 240ms 넘김 0/2,312. 엔진 전체 시간은 [stt/README.md](../stt/README.md) |
 | GPU 메모리 | +0.65GB, 계산 중 최대 +0.73GB (WavLM은 엔진 것을 같이 씀) |
 | 버전 | `kws-v12.1` |
 | 가중치 | `data/models/kws/kws-v12.1.pt` (670MB), sha256 `f74264e5f1e7dec4bb82aa6ccdc244d464ad8486007b1e57481d7e7916c4170f` |
@@ -35,8 +35,8 @@ kws-v12와 다른 점: 협박 알림 추가, 씨발 표기에서 "씨불" 뺌(�
 
 ## 엔진에 넣기
 
-지금 묶음의 `filter/` 폴더에 `kws_stream.py`와 `kws-v12.1.pt`를 넣으면 된다. 예전 `fuse_ref.npz`, `v12.pt`, `ctc_kws_run3/`는 안 쓴다.
-지금 server.py의 `KwsFilter(rate=..., device=...)` 호출 그대로도 돌고, `wavlm=knn.wavlm`을 넘기면 `torch.hub.load`를 바꿔치기하지 않아도 된다.
+엔진에 연결돼 있다(`CUSHION_ALL=1`). `kws-v12.1.pt`를 `data/models/kws/`에 두고 `engine/stream_gpu/build_package.sh`를 돌리면 묶음의 `kws/` 폴더에 들어간다.
+server.py는 `wavlm=knn.wavlm`을 넘겨 변환과 같은 WavLM을 쓴다(GPU에 두 번 올리지 않음). 예전 `fuse_ref.npz`, `v12.pt`, `ctc_kws_run3/`는 안 쓴다.
 
 ## 시험 방법
 

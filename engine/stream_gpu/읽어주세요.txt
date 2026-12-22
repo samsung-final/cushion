@@ -30,6 +30,7 @@
 
 [설정 (실행.bat 안에서 server.py 앞에 set 줄을 추가)]
 - set CTX_SEC=3   WavLM 앞쪽 문맥 초 (GPU 기본 3, CPU 기본 1). 3이 발음이 더 정확함
+- set LOOK_MS=80  조각 끝 뒤로 더 듣는 시간(ms, 20의 배수, 기본 80). 발음이 덜 뭉개지는 대신 소리가 그만큼 늦음. 0이면 끔
 - set DEVICE=cpu  그래픽카드 대신 CPU로
 - set PORT=7862   포트
 - set BROWSER=경로  열 브라우저 실행 파일 (기본: 크롬, 없으면 기본 브라우저). 예: Aside

@@ -20,6 +20,8 @@ flowchart TB
                 JUDGE{{"감정 판별기<br/>분노인가?"}}
                 CONV["목소리 변환<br/>차분한 목표 목소리"]
                 KWS["욕설 감지<br/>욕설은 묵음 · 협박은 알림"]
+                STT["받아 적기(STT)<br/>상담원 화면 자막"]
+                DN["잡음 제거<br/>듣는 소리에만"]
                 JUDGE -- "분노면 켬" --> CONV
             end
             AGENT(["상담원 헤드셋"])
@@ -35,7 +37,7 @@ flowchart TB
             FLINK["Flink<br/>보호 규칙 · 집계"]
             ALERT["보호 조치 알림<br/>휴식 · 협박"]
             PG[("PostgreSQL<br/>운영 DB")]
-            DASH["관리자 대시보드<br/>현황 · 추이 · 비용"]
+            DASH["관리자 대시보드<br/>현황 · 추이"]
             RAW[("원본 보관소<br/>Parquet")]
             MET["모델 지표 집계<br/>버전별 숫자만"]
             UI --> KAFKA
@@ -43,8 +45,8 @@ flowchart TB
             FLINK -- "1초 이내" --> ALERT
             FLINK -- "수 초" --> PG
             PG -- "화면별 뷰" --> DASH
-            KAFKA --> RAW
-            KAFKA --> MET
+            KAFKA -. "설계만" .-> RAW
+            PG --> MET
         end
         GEN --> ENG
         ENG -- "이벤트" --> KAFKA
@@ -70,7 +72,7 @@ flowchart TB
     classDef screen fill:#f1e6ff,stroke:#8a5cd6,stroke-width:2px,color:#2b1652
     classDef cloud fill:#eef1f5,stroke:#6b7a90,stroke-width:1.5px,color:#1d2330
     class CUST,AGENT voice
-    class JUDGE,CONV,KWS engine
+    class JUDGE,CONV,KWS,STT,DN engine
     class KAFKA,FLINK,GEN,MET stream
     class PG,RAW,REC store
     class DASH,ALERT,UI screen
@@ -82,13 +84,13 @@ flowchart TB
     style CLOUD fill:#f7f8fa,stroke:#6b7a90,stroke-width:2px,stroke-dasharray:6 4
 ```
 
-굵은 선은 음성, 가는 선은 이벤트(숫자), 점선은 저장하지 않고 참조만 하는 것입니다.
+굵은 선은 음성, 가는 선은 이벤트, 점선은 쿠션 밖의 기존 시스템이거나 아직 만들지 않은 것입니다. 원본 보관소와 Databricks의 학습 데이터·MLflow 부분은 설계만 있습니다. 이벤트는 숫자뿐이고, 예외인 고객 말 자막은 상담원 화면에 띄우기만 하며 DB에 저장하지 않습니다(Kafka 보관 1일).
 
 ※ 원본 음성은 저장하지 않고, 고객 통화 음성으로는 재학습하지 않습니다.
 
 ### 운영 DB (PostgreSQL)
 
-관리자 대시보드와 상담원 화면이 읽는 사내 DB입니다. 음성과 학습 데이터는 넣지 않고, 통화 중 나온 숫자 기록만 둡니다. 대시보드는 테이블을 직접 읽지 않고 화면별 뷰(`mart_*`)만 읽습니다. 칼럼·자료형·뷰는 [DB ERD 문서](docs/db_erd.md)에 있습니다.
+관리자 대시보드와 상담원 화면이 읽는 사내 DB입니다. 음성과 학습 데이터는 넣지 않고, 통화 중 나온 숫자 기록만 둡니다. 대시보드는 테이블을 직접 읽지 않고 화면별 뷰(`mart_*`)만 읽습니다. 테이블 16개와 뷰 6개이고, 그중 하루 분석 뷰 2개는 계산 결과를 저장해 두고 5분마다 새로 고칩니다. 칼럼·자료형·뷰는 [DB ERD 문서](docs/db_erd.md)에 있습니다.
 
 ```mermaid
 erDiagram
@@ -103,6 +105,7 @@ erDiagram
     calls ||--o{ agent_reports : "신고"
     calls ||--o{ agent_feedback : "오탐 신고"
     calls ||--o{ setting_changes : "설정 변경"
+    calls ||--o| call_stats : "조각 집계"
     calls |o--o{ protection_actions : "근거 통화"
     kws_keywords ||--o{ abuse_events : "낱말"
     model_versions ||--o{ calls : "모델 버전"
@@ -144,6 +147,13 @@ erDiagram
         uuid event_id PK
         varchar(24) call_id FK
     }
+    call_stats {
+        varchar(24) call_id PK
+    }
+    dead_letters {
+        bigserial id PK
+        text table_name "못 들어간 행의 원래 테이블"
+    }
     agent_settings {
         varchar(16) agent_id PK
     }
@@ -166,16 +176,27 @@ erDiagram
     }
 ```
 
+## 실행
+
+| 하고 싶은 것 | 방법 |
+|---|---|
+| 화면만 보기(가짜 데이터, 그래픽카드 필요 없음) | [dashboard/README.md](dashboard/README.md)의 "디자인 작업" |
+| Kafka·Flink까지 실시간으로 | [dashboard/README.md](dashboard/README.md)의 "전체 실행" |
+| 목소리 변환·욕설 묵음 듣기(NVIDIA 그래픽카드) | [engine/README.md](engine/README.md) |
+| 발표자료 열기 | [docs/presentation](docs/presentation/) |
+
+모델 가중치, 녹음, 목표 목소리 재료는 Git에 없습니다. 팀 안에서만 전달하며, 없으면 엔진은 실행되지 않습니다.
+
 ## 폴더 구조
 
 | 폴더 | 내용 | 주 담당 |
 |---|---|---|
 | [`contracts/`](contracts/) | 영역 사이의 약속(이벤트 형식, 테이블 구조) | 데이터 인프라(전원 합의) |
-| [`engine/`](engine/) | 실시간 음성 처리: 시연 서버(`stream_gpu/`, 분노 감지·변환·욕설 묵음), Kafka 이벤트 전송(`events.py`), 가상 통화 생성기(`sim/`) | 실시간 음성 |
-| [`models/`](models/) | 감정 변환·판별 모델 학습과 평가(`evc/`), 버린 시도 보관(`evc/archive/`) | 감정 변환 모델 |
+| [`engine/`](engine/) | 실시간 음성 처리: 시연 서버(`stream_gpu/`, 분노 감지·변환·욕설 묵음·자막·잡음 제거), Kafka 이벤트 전송(`events.py`), 가상 통화 생성기(`sim/`) | 실시간 음성 |
+| [`models/`](models/) | 감정 판별·목소리 변환(`evc/`), 욕설·협박 필터(`kws/`), 받아 적기(`stt/`), 잡음 제거(`denoise/`) | 모델별 담당 |
 | [`data-platform/`](data-platform/) | Kafka·Flink·PostgreSQL, 모델 지표 집계, Databricks 학습 데이터·모델 대시보드 | 데이터 인프라 |
-| [`dashboard/`](dashboard/) | 관리자 대시보드, 비용 계산기 | 대시보드·검증 |
-| [`docs/`](docs/) | 기획서, 계획서, 아키텍처, 결정 기록 | 전원 |
+| [`dashboard/`](dashboard/) | 상담원 화면, 관리자 상황판, Grafana 분석 화면 | 대시보드·검증 |
+| [`docs/`](docs/) | 기획서, 계획서, 아키텍처, DB ERD, 최종 발표자료(`presentation/`) | 전원 |
 
 ## 협업 규칙
 
@@ -186,16 +207,29 @@ erDiagram
 - 진행 상황은 Slack `#스크럼`, 실험 결과는 `#실험결과`에 공유합니다.
 - 작업 중 생긴 문제(기준 미달, 인프라 장애, 문서 불일치, 확인이 필요한 질문)는 [GitHub 이슈](https://github.com/samsung-final/cushion/issues)로 기록하고, 해결되면 결과를 남기고 닫습니다.
 
-## 현재 상태 (12/11 기준)
+## 현재 상태 (12/22 기준)
 
-- 감정 변환 사전 검증 완료(영어 공개 데이터 CREMA-D 기준). 재현 방법은 [`models/`](models/)에 있습니다.
-- **한국어 3단계 감정 판별기 확정(12/3).** 처음 보는 화자에서 분노 84% 검출, 불안·당황 → 분노 오판 2.1%(성공 기준 10% 이하), 그 외 오판 8%. 기준선(그 고객의 평소 목소리) 판별이 기본이고, 기준선이 없는 통화 초반에만 엄격한 기준(0.9)을 함께 씁니다.
-- AI Hub 한국어 데이터 수집 완료(16kHz로 줄여 약 22만 개 파일). 받는 방법은 [`data-platform/ingest/`](data-platform/ingest/)에 있습니다.
-- **감정 변환은 "목표 목소리" 방식으로 전환(12/8).** 1차 변환 모델은 받아쓰기 수치는 좋았지만 블라인드 청취에서 자연스러움이 4.4 → 1.8점으로 떨어졌고(기계음), 보코더 재학습·발음 보존 학습도 해결하지 못했습니다. 지금은 차분한 실제 녹음 조각으로 바꿔 끼웁니다(kNN-VC). 분노 확률 0.99 → 0.22(세기 0.8), 목표 목소리 유사도 약 0.92, 실시간 글자 오류율 12~17%([#7](https://github.com/samsung-final/cushion/issues/7)). 상담원은 고객 본인이 아닌 차분한 목표 목소리(팀원 4명, TTS 남·여)를 듣습니다. 자세한 내용은 [`models/`](models/#목표-목소리-방식-128-현재-채택)에 있습니다.
-- **처리 시간:** 0.24초 조각당 RTX 3050 105~140ms, T4 약 24ms. 노트북 CPU는 실시간 불가라 시연은 그래픽카드 PC 패키지(`engine/stream_gpu/`)로 합니다.
-- **욕설 필터(방현수·차희성):** 소리 느낌 판별(WavLM)과 발음 받아 적기(CTC)를 합친 구조, 지금 모델 V12. 문턱을 실제 119 통화에서 잘못 묵음 시간당 10회에 맞추면 실제 전화 욕 46.2% 묵음(이전 모델 26.9%), 동물 뜻 "새끼" 묵음 16%. 존나·졸라는 강조어라 묵음하지 않습니다. 감정 판별과 독립으로 돕니다. 전화 음성으로 다시 학습(V13·CTC)하는 중입니다. 가중치와 자료는 팀 안에서만 공유합니다.
-- **협박 알림(설계):** 협박 낱말은 묵음하지 않고 관리자 알림과 녹음 보존 요청으로 다룹니다. 낭독 녹음 기준 83% 감지, 실제 통화 오탐 시간당 0.55회지만, 실제 전화 음성의 협박은 아직 거의 못 잡아(0/12) 성능 숫자로 쓰지 않습니다.
-- **통합 시연(12/11):** 한 서버에서 감정 판별기가 분노를 알아채면 자동으로 변환을 켜고, 욕설 조각은 묵음합니다. 시연 기준은 통화 초반 0.7, 평소 비교 0.4입니다(실시간에서 분노를 놓쳐 낮춤). CPU로 동작을 확인했고, 그래픽카드 속도는 아직 재지 않았습니다. 자세한 내용은 [`models/`](models/#통합-시연-감정-판별기--목소리-변환--욕설-묵음-1211)에 있습니다.
-- **운영 DB 설계(12/11):** 관리자·상담원 화면 기준 테이블 14개와 화면별 뷰. 위 ERD와 [DB ERD 문서](docs/db_erd.md)에 있습니다.
-- 모델 가중치, 녹음, 목표 목소리 재료는 Git에 올리지 않습니다.
-- Kafka·Flink 파이프라인, DB 구축, 대시보드는 진행 전입니다.
+| 영역 | 지금 동작하는 것 | 측정값 |
+|---|---|---|
+| 감정 판별 | 분노 / 불안·당황 / 그 외 3단계. 분노일 때만 변환 | 분노 86% 감지, 불안·당황 오판 2.9%, 그 외 오판 9.4%(평소 목소리와 비교, 기준 0.4). 비교 전 통화 초반은 67%(기준 0.7) |
+| 목소리 변환 | 차분한 목표 목소리로 바꿈(kNN-VC). 세기 조절, 조각 끝 80ms를 더 듣고 변환 | 분노 확률 0.99 → 0.22(세기 0.8), 실시간 글자 오류율 12~17%(80ms 더 듣기 전 측정) |
+| 욕설·협박 필터 | `kws-v12.1`. 욕설은 묵음, 협박은 소리를 그대로 두고 알림 | 실제 통화 욕설 39.8% 묵음, 협박 낱말이 든 시험 문장 31/35 감지 |
+| 자막(STT) | `stt-v1`. Whisper large-v3-turbo를 미세 조정 | 119 실제 통화 글자 오류율 28.8% → 20.1%, 욕설 그대로 적기 85.1% |
+| 잡음 제거 | `denoise-v3`. 듣는 사람 쪽 소리에만 | 실제 녹음 잡음에서 약 +6dB, 지연 16ms |
+| 이벤트 처리 | Kafka → Flink → PostgreSQL. 1시간 중 10분 넘게 폭언에 노출되면 휴식 권고 | 저장한 집계를 읽어 2.2초 → 0.0014초(가상 300명·약 1달) |
+| 화면 | 상담원 화면, 관리자 상황판, Grafana 분석 화면 | |
+| 모델 운영 | 모델 버전별 지표 → Databricks 대시보드 | |
+
+처리 시간은 RTX 3050에서 0.24초 조각당 평균 약 116ms입니다(변환·판별·욕설 필터·자막 함께, 80ms 더 듣기를 넣기 전 측정). 노트북 CPU로는 실시간 처리가 안 됩니다. 조건과 표본은 [`models/`](models/)와 각 모델의 README에 있습니다.
+
+### 한계
+
+- **실제 전화 교환기(PBX)에 연결하지 못했습니다.** 마이크, 브라우저 탭 소리, 녹음 파일로만 시험했습니다.
+- **여러 통화를 한꺼번에 처리하는 시험은 하지 않았습니다.** 속도는 한 통화씩 쟀습니다.
+- **변환하면 발음이 뭉개지는 경우가 있습니다**([#7](https://github.com/samsung-final/cushion/issues/7)). 다양한 목소리와 문장 녹음으로 다시 학습하는 것이 다음 방향입니다.
+- **실제 통화 욕설의 약 60%는 거르지 못합니다.** 실제 119 전화의 협박은 시험 12개 중 0개를 잡았습니다.
+- 연기한 화난 목소리 녹음에서 분노를 거의 잡지 못한 사례가 있습니다([#58](https://github.com/samsung-final/cushion/issues/58)).
+
+### 아직 만들지 않은 것
+
+원본 보관소(Parquet), Databricks의 학습 데이터 계층(Bronze → Silver → Gold)과 MLflow 모델 등록, 로그인·권한은 설계만 있습니다.
