@@ -75,6 +75,7 @@ cd data-platform && bash flink/resubmit.sh       # 표에 "필요"라고 적힌 
 | `flink/` | Flink 이미지와 작업 SQL |
 | `metrics/` | 모델 지표를 집계해 Databricks로 올리기 |
 | `databricks/` | 모델 지표 테이블과 모델 대시보드 |
+| `model_registry/` | 모델 버전을 MLflow에 등록하고 사내 가중치와 대조 |
 | `ingest/` | AI Hub 데이터 받기(학습용) |
 
 ## 사내 영역 (운영 데이터는 사내에만)
@@ -89,7 +90,7 @@ cd data-platform && bash flink/resubmit.sh       # 표에 "필요"라고 적힌 
 
 ## Databricks (모델 운영 플랫폼)
 
-실행 방법은 [databricks/README.md](databricks/README.md). **지금 구현한 것은 모델 지표 → Bronze → Gold → 모델 대시보드뿐이다.** 학습 데이터 계층과 MLflow 모델 등록·배포는 설계만 있다.
+실행 방법은 [databricks/README.md](databricks/README.md). 지금 구현한 것은 모델 지표 → Bronze → Gold → 모델 대시보드와 MLflow 모델 등록([model_registry/](model_registry/))이다. 학습 데이터 계층은 설계만 있다.
 
 | 계층 | 학습 데이터(설계) | 모델 지표(구현) |
 |---|---|---|
