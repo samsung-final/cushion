@@ -169,11 +169,11 @@ def main():
             for a in agents])
     live = []
     for aid, *_ in agents:
-        recent = [e for e in exp if e[0] == aid and e[1] > NOW - timedelta(minutes=10)]
+        recent = [e for e in exp if e[0] == aid and e[1] > NOW - timedelta(minutes=60)]
         if aid in open_call:
             cid, _, angry = open_call[aid]
             anger = round(R.uniform(0.6, 0.98) if angry else R.uniform(0.0, 0.3), 3)
-            live.append((aid, cid, "in_call", anger, True, anger >= 0.4, min(600000, sum(e[2] for e in recent)), NOW))
+            live.append((aid, cid, "in_call", anger, True, anger >= 0.4, min(3600000, sum(e[2] for e in recent)), NOW))
         else:
             live.append((aid, None, R.choice(["idle", "idle", "resting"]), None, False, False, 0, NOW))
     insert("agent_status_live", ["agent_id", "call_id", "state", "anger_now", "baseline_ready", "conversion_on", "abuse_ms_10m", "updated_at"], live)

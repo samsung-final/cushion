@@ -7,7 +7,7 @@ GPU 없이 Kafka → Flink → PostgreSQL → 대시보드 흐름을 시연·부
 예)
   python3 engine/sim/call_simulator.py --agents 12 --minutes 10                    # 표준 출력으로(Kafka 없이 모양 확인)
   KAFKA_BOOTSTRAP=localhost:9092 python3 engine/sim/call_simulator.py --hot agent-001
-  --hot: 그 상담원의 통화는 모두 화난 고객 → 약 1분 뒤 휴식 권고(직전 10분 노출 60초)가 나는지 볼 수 있다
+  --hot: 그 상담원의 통화는 모두 화난 고객 → 약 10분 뒤 휴식 권고(직전 1시간 노출 10분)가 나는지 볼 수 있다
   --intensity: normal(기본, 평상시: 대부분 차분, 가끔 짧게 화냄 → 상황판 대부분 초록) / high(예전 강도, 부하·알림 시험용)
   --skip agent-001: 그 상담원은 만들지 않음(실제 엔진이 그 상담원으로 돌 때. 설정·통화가 섞이지 않게)
   --speed 4: 4배 빠르게(이벤트 시각도 4배로 흐름. 실제 시각보다 앞서 가므로 부하 시험에만)

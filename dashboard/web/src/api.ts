@@ -132,7 +132,7 @@ export function subscribeAlerts(onAlert: (a: Alert) => void, agentId?: string, o
 }
 
 export const RULE_LABEL: Record<string, string> = {
-  exposure_10m: "10분 노출",
+  exposure_10m: "1시간 노출",
   exposure_daily: "하루 노출",
   report: "상담원 신고",
   termination: "경고 후 종료",
@@ -156,12 +156,17 @@ export const VOICES: { value: string; label: string }[] = [
 ];
 
 export const sec = (ms: number | null | undefined) => `${Math.round((ms ?? 0) / 1000)}초`;
+// 노출 시간: 1분 미만은 초, 그 이상은 분·초
+export const dur = (ms: number | null | undefined) => {
+  const s = Math.round((ms ?? 0) / 1000);
+  return s < 60 ? `${s}초` : s % 60 ? `${Math.floor(s / 60)}분 ${s % 60}초` : `${s / 60}분`;
+};
 export const min = (ms: number | null | undefined) => `${Math.round((ms ?? 0) / 60000)}분`;
 export const kst = (iso: string) =>
   new Date(iso).toLocaleTimeString("ko-KR", { timeZone: "Asia/Seoul", hour: "2-digit", minute: "2-digit", second: "2-digit" });
 
 // 보호 규칙 기준(data-platform/flink/jobs/cushion.sql과 같게)
-export const EXPOSURE_10M_MS = 60_000;      // 직전 10분 폭언 노출 60초 → 휴식 권고
+export const EXPOSURE_10M_MS = 600_000;     // 직전 1시간 폭언 노출 10분 → 휴식 권고 (이름은 예전 그대로)
 export const EXPOSURE_DAY_MS = 1_800_000;   // 하루 30분 → 업무 전환 권고
 
 // 상태 색(차트 계열색과 겹치지 않게 고정, 항상 글자와 함께 씀)

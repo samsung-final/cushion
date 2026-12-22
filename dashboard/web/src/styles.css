@@ -73,7 +73,7 @@ body { font-feature-settings: "tnum"; }
 .app { min-height: 100vh; display: flex; flex-direction: column; }
 .app-main { flex: 1; min-height: 0; padding: 12px; }
 .topbar { flex: none; height: 44px; display: flex; align-items: center; gap: 28px; padding: 0 16px; background: var(--c-bar); color: #fff; }
-.topbar strong { font-size: 15px; }
+.topbar strong { display: flex; align-items: center; gap: 8px; font-size: 15px; }
 .topbar nav { display: flex; height: 100%; }
 .topbar a { display: flex; align-items: center; height: 100%; padding: 0 14px; color: #c8d2dc; text-decoration: none; font-size: 13px; border-bottom: 3px solid transparent; }
 .topbar a:hover { color: #fff; background: rgba(255, 255, 255, 0.06); }

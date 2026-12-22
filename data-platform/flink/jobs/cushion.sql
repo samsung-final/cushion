@@ -5,7 +5,7 @@
 --   알림·실시간 현황: 처리 시간(PROCTIME). 도착 즉시 계산, 워터마크를 기다리지 않음 → protection.action 토픽(1초 이내), agent_status_live
 --   기록·집계: 이벤트 시간(event_time, 늦은 이벤트 5초까지 대기) → protection_actions, agent_exposure_1m
 -- 문자열 상수는 모두 CAST(... AS STRING): Flink는 길이가 다른 상수를 UNION하면 뒤를 공백으로 채워 PostgreSQL ENUM에 안 맞는다.
--- 기준값(10분 노출 60초 → 휴식, 하루 30분 → 업무 전환)은 아키텍처 문서의 예시값이다. 시연하며 조정한다.
+-- 기준값(1시간 중 노출 10분 → 휴식, 하루 30분 → 업무 전환)은 아키텍처 문서의 예시값이다. 시연하며 조정한다.
 
 SET 'table.local-time-zone' = 'UTC';
 SET 'pipeline.name' = 'cushion-events';
@@ -224,17 +224,17 @@ CREATE TABLE kafka_protection_action (
 );
 
 -- ================= 중간 계산 =================
--- 같은 상담원의 직전 10분 노출. 처리 시간(실시간 현황·알림)과 이벤트 시간(기록) 두 가지
+-- 같은 상담원의 직전 1시간 노출(칸 이름 abuse_ms_10m은 그대로 둠). 처리 시간(실시간 현황·알림)과 이벤트 시간(기록) 두 가지
 CREATE VIEW anger_pt AS
 SELECT agent_id, call_id, event_time, pt, anger_score, baseline_ready, conversion_applied,
        SUM(CASE WHEN angry THEN duration_ms ELSE 0 END) OVER (
-           PARTITION BY agent_id ORDER BY pt RANGE BETWEEN INTERVAL '10' MINUTE PRECEDING AND CURRENT ROW) AS abuse_ms_10m
+           PARTITION BY agent_id ORDER BY pt RANGE BETWEEN INTERVAL '60' MINUTE PRECEDING AND CURRENT ROW) AS abuse_ms_10m
 FROM src_anger WHERE agent_id IS NOT NULL AND call_id IS NOT NULL AND event_time IS NOT NULL;
 
 CREATE VIEW anger_rt AS
 SELECT agent_id, call_id, event_time,
        SUM(CASE WHEN angry THEN duration_ms ELSE 0 END) OVER (
-           PARTITION BY agent_id ORDER BY event_time RANGE BETWEEN INTERVAL '10' MINUTE PRECEDING AND CURRENT ROW) AS abuse_ms_10m
+           PARTITION BY agent_id ORDER BY event_time RANGE BETWEEN INTERVAL '60' MINUTE PRECEDING AND CURRENT ROW) AS abuse_ms_10m
 FROM src_anger WHERE agent_id IS NOT NULL AND call_id IS NOT NULL AND event_time IS NOT NULL;
 
 -- 하루(서울 날짜) 누적 노출
@@ -285,7 +285,7 @@ WHERE rn = 1;
 -- 실시간 현황: 상담원별 가장 최근 조각(통화가 끝났는지는 화면 뷰가 calls.ended_at으로 판단)
 INSERT INTO pg_agent_status_live
 SELECT agent_id, call_id, CAST('in_call' AS STRING), anger_score, baseline_ready, conversion_applied,
-       CAST(LEAST(abuse_ms_10m, 600000) AS INT), CAST(event_time AS TIMESTAMP(3))
+       CAST(LEAST(abuse_ms_10m, 3600000) AS INT), CAST(event_time AS TIMESTAMP(3))
 FROM (SELECT *, ROW_NUMBER() OVER (PARTITION BY agent_id ORDER BY pt DESC) AS rn FROM anger_pt)
 WHERE rn = 1;
 
@@ -325,9 +325,8 @@ INSERT INTO pg_protection_actions
 SELECT action_id, agent_id, call_id, CAST(event_time AS TIMESTAMP(3)), CAST('exposure_10m' AS STRING), CAST('rest' AS STRING),
        CAST(abuse_ms_10m AS INT), CAST(NULL AS DOUBLE), CAST('open' AS STRING), CAST(NULL AS TIMESTAMP(3)), FALSE
 FROM (SELECT *, ROW_NUMBER() OVER (PARTITION BY action_id ORDER BY event_time ASC) AS rn
-      FROM (SELECT *, MD5(CONCAT_WS('|', agent_id, 'exposure_10m', DATE_FORMAT(CAST(event_time AS TIMESTAMP(3)), 'yyyyMMddHH'),
-                                    CAST(CAST(FLOOR(MINUTE(CAST(event_time AS TIMESTAMP(3))) / 10.0) AS INT) AS STRING))) AS action_id
-            FROM anger_rt WHERE abuse_ms_10m >= 60000))
+      FROM (SELECT *, MD5(CONCAT_WS('|', agent_id, 'exposure_10m', DATE_FORMAT(CAST(event_time AS TIMESTAMP(3)), 'yyyyMMddHH'))) AS action_id
+            FROM anger_rt WHERE abuse_ms_10m >= 600000))   -- 1시간 중 10분, 같은 시(時)에는 한 번만
 WHERE rn = 1;
 
 INSERT INTO pg_protection_actions
@@ -359,9 +358,8 @@ INSERT INTO kafka_protection_action
 SELECT action_id, CAST('protection' AS STRING), DATE_FORMAT(CAST(event_time AS TIMESTAMP(3)), 'yyyy-MM-dd''T''HH:mm:ss.SSS''Z'''),
        agent_id, call_id, CAST('exposure_10m' AS STRING), CAST('rest' AS STRING), CAST(abuse_ms_10m AS INT), FALSE
 FROM (SELECT *, ROW_NUMBER() OVER (PARTITION BY action_id ORDER BY pt ASC) AS rn
-      FROM (SELECT *, MD5(CONCAT_WS('|', agent_id, 'exposure_10m', DATE_FORMAT(CAST(event_time AS TIMESTAMP(3)), 'yyyyMMddHH'),
-                                    CAST(CAST(FLOOR(MINUTE(CAST(event_time AS TIMESTAMP(3))) / 10.0) AS INT) AS STRING))) AS action_id
-            FROM anger_pt WHERE abuse_ms_10m >= 60000))
+      FROM (SELECT *, MD5(CONCAT_WS('|', agent_id, 'exposure_10m', DATE_FORMAT(CAST(event_time AS TIMESTAMP(3)), 'yyyyMMddHH'))) AS action_id
+            FROM anger_pt WHERE abuse_ms_10m >= 600000))   -- 1시간 중 10분, 같은 시(時)에는 한 번만
 WHERE rn = 1;
 
 INSERT INTO kafka_protection_action

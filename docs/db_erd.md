@@ -13,7 +13,7 @@
 | 정해진 값 | PostgreSQL `ENUM` (오타·새 값이 몰래 들어오지 않게) |
 | 식별자 | 이벤트 형식의 문자열을 그대로, `varchar(n)` + 형식 `CHECK` (예: `^agent-[0-9]{3,6}$`) |
 | 이벤트 키 | `uuid` (`event_id` 그대로, 중복 제거 기준) |
-| 보호 조치 키 | `char(32)` = md5(agent_id, rule, 10분 구간). 같은 조치가 두 번 남지 않게 |
+| 보호 조치 키 | `char(32)` = md5(agent_id, rule, 시간 구간). 같은 조치가 두 번 남지 않게 |
 | NULL | 기본은 `NOT NULL`. NULL 허용은 "아직 없음"이 뜻이 있을 때만(통화 종료 전 `ended_at` 등) |
 | 쓰기 | 화면은 DB에 직접 쓰지 않는다. 버튼·설정은 Kafka 토픽으로 보내고 Flink가 넣는다 |
 
@@ -125,7 +125,7 @@ erDiagram
         real anger_now "CHECK 0~1, 최근 판단"
         boolean baseline_ready
         boolean conversion_on
-        integer abuse_ms_10m "CHECK 0~600000"
+        integer abuse_ms_10m "CHECK 0~3600000"
         timestamptz(3) updated_at
     }
     agent_exposure_1m {
@@ -144,7 +144,7 @@ erDiagram
         integer off_ms "상담원이 변환을 끈 시간"
     }
     protection_actions {
-        char(32) action_id PK "md5(agent, rule, 10분 구간)"
+        char(32) action_id PK "md5(agent, rule, 시간 구간)"
         varchar(16) agent_id FK
         varchar(24) call_id FK "NULL = 하루 누적 규칙"
         timestamptz(3) created_at
