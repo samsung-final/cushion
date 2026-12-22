@@ -35,3 +35,8 @@ Thumbs.db
 
 # Databricks 배포 묶음의 로컬 상태(배포 기록·토큰 캐시)
 .databricks/
+
+# 발표자료: 녹음·영상이 들어간 파일은 올리지 않는다(빌드하면 다시 생김)
+docs/presentation/media/
+docs/presentation/쿠션_최종발표_발표용.html
+docs/presentation/src/deck.html
