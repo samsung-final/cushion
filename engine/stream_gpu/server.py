@@ -1,7 +1,7 @@
 """쿠션 실시간 변환 서버 (단독 실행판, 그래픽카드 지원).
 
 화난 목소리 → 미리 등록한 조원의 차분한 목소리. 0.24초 조각마다 WavLM → 변환 모델(세기) → 평균 맞추기
-→ 목표 목소리 녹음에서 가장 비슷한 실제 조각 4개 평균(kNN 매칭) → 보코더 → 20ms 겹쳐 잇기.
+→ 목표 목소리 녹음에서 가장 비슷한 실제 조각 8개 평균(kNN 매칭) → 보코더 → 20ms 겹쳐 잇기.
 evc/demo_stream.py와 같은 계산(그 파일에서 모델·화면만 떼어 냄). 입력은 마이크 또는 크롬/엣지 탭 소리(Meet 통화).
 
 실행: 실행.bat 더블클릭 (처음 한 번은 설치·모델 내려받기로 10~20분)
@@ -39,7 +39,7 @@ import torch.nn.functional as F
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 DEVICE = os.environ.get("DEVICE") or ("cuda" if torch.cuda.is_available() else "cpu")
-SR, CH, HOP, CTX, CV_CTX, XF, K, N0 = 16000, 3840, 320, 8, 32, 320, 4, 100
+SR, CH, HOP, CTX, CV_CTX, XF, K, N0 = 16000, 3840, 320, 8, 32, 320, 8, 100
 WIN = int(float(os.environ.get("CTX_SEC", 3 if DEVICE == "cuda" else 1)) * SR)
 LOOK = int(os.environ.get("LOOK_MS", 80)) // 20               # 조각 끝 뒤로 더 듣는 프레임 수(20ms씩). 12/16 거친 말투 시험 파일 글자 오류 23% → 13%
 PORT = int(os.environ.get("PORT", 7862))
