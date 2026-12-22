@@ -17,6 +17,7 @@ export DATABRICKS_CONFIG_PROFILE=DEFAULT
 - **새 버전 등록:** 가중치를 `data/models/`에 두고 `models.json`의 버전·수치를 고친 뒤 `register`. 수치는 각 모델 README에서 옮겨 적은 값이고, 이 코드가 다시 재지는 않는다
 - **되돌리기:** Databricks의 모델 화면에서 `@prod` 별칭을 이전 버전으로 옮긴다. 엔진은 별칭을 읽지 않으므로 가중치 파일도 직접 되돌리고 묶음을 다시 만든다
 - 등록된 모델을 불러 `predict`하면 음성 처리 대신 등록 정보가 나온다. 추론은 사내 엔진만 한다
+- 등록은 모델 하나에 1분 남짓 걸린다. 중간에 끊겨도 다시 `register`하면 남은 것만 이어서 한다
 - 실험 기록 위치는 `/Shared/cushion-models`. 바깥 실행의 설정값이 엔진에 함께 쓰는 버전 조합이다
 - Databricks 없이 시험: `MLFLOW_TRACKING_URI=sqlite:////tmp/cushion_mlflow.db`를 앞에 붙인다
 
