@@ -36,14 +36,14 @@ tl = ''.join(f'<div class="mk24{" st24" if t else ""}" style="left:{X(d)}' + (f'
 weeks = [('1주', '11/30~12/6', '사전 검증', ['한국어 감정 판별 검증', '목소리 변환 1차 시험', '욕설 가리기 시험']),
          ('2주', '12/7~12/13', '핵심 모델 개발', ['실시간 목소리 변환', '판별·변환·욕설 묵음 통합', '운영 DB 설계']),
          ('3주', '12/14~12/20', '시스템 통합', ['통화 기록 파이프라인', '상담원·관리자 화면', '잡음 제거·자막·협박 알림']),
-         ('4주', '12/21~12/24', '검증·보완', ['성능 측정', '불쾌감 A/B 테스트', '결과 반영 재학습'])]
+         ('4주', '12/21~12/24', '검증·보완', ['성능 측정', '불쾌감 A/B 테스트', '결과 반영 보완'])]
 wk = ''.join(f'<div class="w24 pop" style="{pd(i, .9)}"><div class="wh24"><b>{w}</b><span class="tnum">{dt}</span></div><h3>{g}</h3><ul>'
              + ''.join(f'<li>{x}</li>' for x in xs) + '</ul></div>' for i, (w, dt, g, xs) in enumerate(weeks))
 p_sched = sec('sc24', '진행 일정 <span class="tnum" style="display:inline;color:var(--gray)">(11/30~12/24)</span>', f'<div class="tl24"><div class="ln24"><u></u></div>{tl}</div><div class="ws24">{wk}</div>')
 
 # 4 목차
 toc = old(2)
-items = [('1', '기획 배경', '6–9쪽', ' hot'), ('2', '서비스 소개', '10–13쪽', ''), ('3', '시스템 구성', '14–18쪽', ''), ('4', '기대 효과', '19–22쪽', ''), ('부록', '모델·비용', '25–30쪽', ' tapx')]
+items = [('1', '기획 배경', '6–9쪽', ' hot'), ('2', '서비스 소개', '10–13쪽', ''), ('3', '시스템 구성', '14–18쪽', ''), ('4', '기대 효과', '19–22쪽', ''), ('부록', '모델·비용', '25–32쪽', ' tapx')]
 body = ''.join(f'<div class="tc{c} pop" style="--pd:{.5 + i * .3:.2f}s"><b class="nd tnum">{n}</b><h3>{t}</h3><span class="tnum">{r}</span></div>' for i, (n, t, r, c) in enumerate(items))
 toc = re.sub(r'<div class="body">.*?</div><div class="ft">', f'<div class="body">{body}</div><div class="ft">', toc, count=1, flags=re.S)
 toc = toc.replace('class="slide one pl pl-toc"', 'class="slide one pl pl-toc toc24"')
@@ -482,17 +482,17 @@ def ecard(k, ic, title, l1, l2):
     x = k * (EW3 + EG3)
     return (f'<g class="st24" style="--bd:{.15 + k * .12:.2f}s"><rect x="{x}" y="0" width="{EW3}" height="150" rx="18" fill="#fff" stroke="#c9d6ea" stroke-width="1.5"/>'
             + f'<circle cx="{x + 52}" cy="46" r="24" fill="#eaf1fc"/>' + icon(ic, x + 39, 33, 26, '#255fbf')
-            + f'<text x="{x + 90}" y="53.5" font-size="21" font-weight="700" fill="#0b1220">{title}</text>'
-            + f'<text x="{x + 28}" y="101" font-size="16.5" font-weight="500" fill="#42506a">{l1}</text>'
+            + f'<text x="{x + 90}" y="54" font-size="22" font-weight="700" fill="#0b1220">{title}</text>'
+            + f'<text x="{x + 28}" y="101" font-size="19" font-weight="700" fill="#255fbf">{l1}</text>'
             + f'<text x="{x + 28}" y="125" font-size="16.5" font-weight="500" fill="#42506a">{l2}</text></g>')
-ecards = (ecard(0, 'head', '듣기 전에 보호', '화난 목소리는 차분하게 바꾸고,', '욕설은 들리기 전에 묵음 처리합니다')
-          + ecard(1, 'bell', '자동 감지·알림', '상담원이 신고하지 않아도', '폭언 노출과 협박을 자동으로 알립니다')
-          + ecard(2, 'law', '법적 의무 대응', '산업안전보건법 제41조의', '고객 폭언 보호 조치를 돕습니다'))
+ecards = (ecard(0, 'head', '상담원', '듣기 전에 보호', '화난 목소리는 차분하게, 욕설은 묵음')
+          + ecard(1, 'bell', '관리자', '휴식이 필요한 상담원 확인', '폭언 노출 시간과 협박 알림을 한 화면에')
+          + ecard(2, 'law', '회사', '법적 의무 대응', '산업안전보건법 제41조 보호 조치 지원'))
 EC = [k * (EW3 + EG3) + EW3 / 2 for k in range(3)]
 epaths = [f'M{EC[0]:.0f},150 V227 H{EC[1] - 152:.0f}', f'M{EC[2]:.0f},150 V227 H{EC[1] + 152:.0f}', f'M{EC[1]:.0f},150 V208', f'M{EC[1]:.0f},244 V278']
 econn = ''.join(arw(p, delay=.5 + .1 * k) for k, p in enumerate(epaths[:3])) + arw(epaths[3], delay=.75)
 pill = (f'<g class="st24" style="--bd:.55s"><rect x="{EC[1] - 150:.0f}" y="210" width="300" height="34" rx="17" fill="#eaf1fc" stroke="#255fbf" stroke-width="1.5"/>'
-        + f'<text x="{EC[1]:.0f}" y="232" font-size="14.5" font-weight="600" fill="#1d4fa8" text-anchor="middle">감정 소모 감소</text></g>')
+        + f'<text x="{EC[1]:.0f}" y="232" font-size="14.5" font-weight="600" fill="#1d4fa8" text-anchor="middle">상담원 이직 감소</text></g>')
 RY = 282
 CW = 296     # 세 칸 같은 너비, 가운데를 위 카드 가운데(EC)에 맞춤
 CX = [EC[k] - CW / 2 for k in range(3)]; CO = CX[1] - CX[0] - CW
@@ -540,10 +540,31 @@ apx = apx[:i0] + ''.join(b for _, b in sorted(nb)) + apx[i1:]
 _play = '<svg viewBox="0 0 360 118" aria-hidden="true"><g transform="translate(142 21) scale(1.2)"><circle cx="32" cy="32" r="30" fill="#255fbf"/><path d="M26 20v24l19-12z" fill="#fff"/></g></svg>'
 _last = sorted(nb)[-1][1]
 _sv = re.sub(r'<span class="vi20">.*?</span>', f'<span class="vi20">{_play}</span>', _last, count=1, flags=re.S)
-_sv = re.sub(r'data-go="\d+"', 'data-go="29"', _sv); _sv = re.sub(r'<b>.*?</b>', '<b>소프트뱅크 시연</b>', _sv)
-_sv = re.sub(r'<i class="tnum">\d+쪽</i>', '<i class="tnum">30쪽</i>', _sv); _sv = re.sub(r'<em>.*?</em>', '<em>SoftVoice 공식 영상</em>', _sv)
-_sv = re.sub(r'--pd:[\d.]+s', '--pd:0.65s', _sv)
-apx = apx.replace(_last, _last + _sv, 1)
+_sv = re.sub(r'data-go="\d+"', 'data-go="31"', _sv); _sv = re.sub(r'<b>.*?</b>', '<b>소프트뱅크 시연</b>', _sv)
+_sv = re.sub(r'<i class="tnum">\d+쪽</i>', '<i class="tnum">32쪽</i>', _sv); _sv = re.sub(r'<em>.*?</em>', '<em>SoftVoice 공식 영상</em>', _sv)
+_sv = re.sub(r'--pd:[\d.]+s', '--pd:0.85s', _sv)
+# 12/23 요청: 소프트뱅크 앞(30쪽)에 학습·검증 데이터 페이지
+_db = ('<svg viewBox="0 0 360 118" aria-hidden="true">' + ''.join(f'<rect x="{x}" y="{22 + k * 26}" width="{w}" height="18" rx="5" fill="{c}"/>'
+       for k in range(3) for x, w, c in ((70, 54, '#255fbf'), (132, 92, '#c3d6f3'), (232, 58, '#f2c4a4'))) + '</svg>')
+_dt = re.sub(r'<span class="vi20">.*?</span>', f'<span class="vi20">{_db}</span>', _last, count=1, flags=re.S)
+for _a, _b in ((r'data-go="\d+"', 'data-go="29"'), (r'<b>.*?</b>', '<b>학습·검증 데이터</b>'), (r'<i class="tnum">\d+쪽</i>', '<i class="tnum">30쪽</i>'),
+               (r'<em>.*?</em>', '<em>모델별로 쓴 음성 데이터</em>'), (r'--pd:[\d.]+s', '--pd:0.65s')):
+    _dt, _n = re.subn(_a, _b, _dt); assert _n == 1, _a
+# 12/23 요청: 소프트뱅크 앞(31쪽)에 RVC로 바꾼 소리 (21쪽 형식)
+_w = lambda y, c: '<path d="M' + ' L'.join(f'{x},{y + 20 * math.sin((x - 90) / 180 * math.pi * 10):.1f}' for x in range(90, 271, 2)) + f'" fill="none" stroke="{c}" stroke-width="2.8" stroke-linecap="round"/>'
+_rv = re.sub(r'<span class="vi20">.*?</span>', f'<span class="vi20"><svg viewBox="0 0 360 118" aria-hidden="true">{_w(32, "#e07a3c")}{_w(86, "#255fbf")}</svg></span>', _last, count=1, flags=re.S)
+for _a, _b in ((r'data-go="\d+"', 'data-go="30"'), (r'<b>.*?</b>', '<b>RVC 변환</b>'), (r'<i class="tnum">\d+쪽</i>', '<i class="tnum">31쪽</i>'),
+               (r'<em>.*?</em>', '<em>같은 통화를 RVC로 바꾼 소리</em>'), (r'--pd:[\d.]+s', '--pd:0.75s')):
+    _rv, _n = re.subn(_a, _b, _rv); assert _n == 1, _a
+apx = apx.replace(_last, _last + _dt + _rv + _sv, 1)
+data30 = [('감정 판별기', 'AI Hub 감정 음성·자유대화·119 신고 등 7종, ETRI 감정 음성', '29,871개', '처음 듣는 사람의 음성', '5,605개'),
+          ('목소리 변환', '같은 문장을 화난 말과 차분한 말로 읽은 음성 (AI Hub, ETRI, 팀원 2명)', '2,114쌍 + 팀원 녹음', '처음 듣는 사람의 화난 문장', '5명'),
+          ('욕설·협박 필터', 'AI Hub 은어·속어 발화, 저음질 전화 상담, 자유대화, 119 신고 전화', '', '학습에 안 쓴 119·상담 통화 속 욕설', '협박 문장 35개'),
+          ('자막', 'AI Hub 119 신고 전화, 저음질 전화 상담, 은어·속어 발화, 팀원 4명 녹음', '', '학습에 안 쓴 119·상담 전화 1,000발화', '욕설 202개'),
+          ('잡음 제거', '공개 한국어 음성(Zeroth) + 공개 소음(DEMAND, MS-SNSD)', '', '처음 듣는 사람 10명의 음성', '실제 소음 96개')]
+_c = lambda t, n: f'<div><p>{t}</p>' + (f'<b class="tnum">{n}</b>' if n else '') + '</div>'
+p_data = sec('dt30', '학습·검증 데이터', '<div class="tb30"><div class="th30"><span>모델</span><span>학습에 쓴 데이터</span><span>검증에 쓴 데이터</span></div>'
+    + ''.join(f'<div class="tr30 pop" style="{pd(i, .2, .12)}"><h3>{m}</h3>{_c(a, an)}{_c(b, bn)}</div>' for i, (m, a, an, b, bn) in enumerate(data30)) + '</div>')
 SV_URL = 'https://youtu.be/Fs7GHWrT0_Q'
 p_sv = sec('sv25', '소프트뱅크 SoftVoice 시연',
     '<div class="vb25 pop" style="--pd:.15s"><video id="sv25" data-file="softvoice_anger.mp4" controls preload="metadata" playsinline></video>'
@@ -673,9 +694,22 @@ _o, _n = '같은 고함, 같은 욕설.<br>상담원의 귀에는 <em>다르게<
 assert MG['p22'].count(_o) == 1; MG['p22'] = MG['p22'].replace(_o, _n)
 _o = '같은 고함, 같은 욕설인데, 상담원의 귀에는 다르게 닿습니다.'
 assert MG['notes'][21].count(_o) == 1; MG['notes'][21] = MG['notes'][21].replace(_o, '한번 들은 말은 지울 수 없습니다. 그래서 듣기 전에 덜어 내 드리고 싶습니다.')
+# 31 RVC 변환: 21쪽을 그대로 쓰고 켰을 때 소리·파형·글만 RVC 것으로 (소리 = v2_분노부터계속.wav 75.5초부터, 21쪽과 같은 구간)
+p_rvc = MG['p21']
+for _a, _b in ((r'\{\{AUDIO:call_cushion\}\}', '{{AUDIO:call_rvc}}'),
+               (r',Q=\[.*?\]', lambda m: ',Q=' + open(D + 'rvc_bars.json').read()),
+               (r'그 사내 통화에도 쿠션이 있었다면', '같은 통화를 RVC로 바꾸면'), (r'<span>쿠션</span>', '<span>RVC</span>'),
+               (r'<b>쿠션을 켜고 끄며</b>', '<b>RVC를 켜고 끄며</b>'), (r" <span class='alert'>.*?</span>", ''),
+               (r'지금: 쿠션을 거친 소리 \(.*?\)', '지금: RVC를 거친 소리 (목소리만 바뀌고 화난 말투는 남음 · 욕설 묵음)')):
+    p_rvc, _n = re.subn(_a, _b, p_rvc); assert _n == 1, (_a, _n)
 order = [old(1), MG['p2'], p_team, p_sched, toc, old(3), old(4), old(5).replace('<h3>일본 SoftVoice</h3>', '<h3>일본 소프트뱅크</h3>'), old(6), old(9), old(10), old(12).replace('img_1215/agent_', 'img_1224/agent_'), old(13).replace('img_1215/admin.jpg', 'img_1224/admin.jpg').replace('위험 단계와 10분 폭언 노출 순 정렬', '위험 단계와 1시간 폭언 노출 순 정렬'),
-         p_arch, old(14), p_db, p_mdl, p_perf, p_eff, p_lim, MG['p21'], MG['p22'], old(19), apx, a22, a23, a24, a25, old(26), p_sv]
-N = len(order); assert N == 30   # 12/22 보조 기능(옛 11쪽) 뺌: 상황별 음성 처리와 겹침
+         p_arch, old(14), p_db, p_mdl, p_perf, p_eff, p_lim, MG['p21'], MG['p22'], old(19), apx, a22, a23, a24, a25, old(26), p_data, p_rvc, p_sv]
+_o = '듣기 전에 보호하고, 신고하지 않아도 자동으로 알리고, 법적 의무 대응을 돕습니다.'
+assert MG['notes'][18].count(_o) == 1; MG['notes'][18] = MG['notes'][18].replace(_o, '상담원은 폭언을 듣기 전에 보호받고, 관리자는 휴식이 필요한 상담원을 바로 확인하고, 회사는 법적 의무에 대응할 수 있습니다.')
+_o = '감정 소모가 줄면 퇴사도 줄어듭니다.'
+assert MG['notes'][18].count(_o) == 1; MG['notes'][18] = MG['notes'][18].replace(_o, '이 세 가지가 모이면 상담원 이직이 줄어들 것으로 기대합니다.')
+MG['notes'][29:29] = ['', 'RVC는 목소리만 다른 사람으로 바꾸는 방식이라 발음은 또렷하지만 화난 말투가 남습니다. 그래서 쿠션은 먼저 차분하게 바꾸는 모델을 거칩니다.']
+N = len(order); assert N == 32   # 12/22 보조 기능(옛 11쪽) 뺌: 상황별 음성 처리와 겹침
 order = [re.sub(r'(class="pg tnum">)[^<]*(<)', lambda m, k=k: f'{m[1]}{k:02d} / {N}{m[2]}', x) for k, x in enumerate(order, 1)]
 order = [re.sub(r' data-note="[^"]*"', '', x) for x in order]
 order = [x.replace('<section ', f'<section data-note="{n}" ', 1) for x, n in zip(order, MG['notes'], strict=True)]
@@ -739,6 +773,13 @@ css = '''
 .lm24 .lr24 h3{font-size:24px;font-weight:600;letter-spacing:-.02em}.lm24 .lr24 em{font-style:normal;font-size:24px;color:var(--t4);text-align:center}
 .lm24 .lr24 p{font-size:21px;color:var(--t8);font-weight:500}
 .ev25 svg{overflow:visible}
+.dt30 .tb30{position:absolute;left:72px;right:72px;top:162px}
+.dt30 .th30,.dt30 .tr30{display:grid;grid-template-columns:190px 1fr 380px;column-gap:36px}
+.dt30 .th30{padding-bottom:12px;border-bottom:2px solid var(--t8);font-size:16px;font-weight:600;color:var(--t8)}
+.dt30 .tr30{align-items:center;height:88px;border-bottom:1px solid #d5deec}
+.dt30 .tr30 h3{font-size:21px;font-weight:600;letter-spacing:-.02em;color:#0b1220;margin:0!important}
+.dt30 .tr30 p{font-size:17px;font-weight:500;line-height:1.4;color:#42506a;margin:0!important;word-break:keep-all}
+.dt30 .tr30 b{display:block;margin-top:3px;font-size:18px;font-weight:700;color:var(--t8)}
 .lm24 .lg25{position:absolute;left:72px;right:72px;top:232px;display:grid;grid-template-columns:repeat(3,1fr);gap:28px}.lm24 .lc25{background:#fff;border:1.5px solid #c9d6ea;border-radius:18px;padding:32px 30px 36px;box-sizing:border-box}.lm24 .li25{display:flex;align-items:center;justify-content:space-between;margin-bottom:28px}.lm24 .li25 b{font-size:15px;font-weight:600;color:var(--gray)}.lm24 .lc25 h3{font-size:26px;font-weight:700;letter-spacing:-.02em;line-height:1.35;color:#0b1220;margin:0 0 14px}.lm24 .lc25 p{word-break:keep-all;font-size:18px;font-weight:500;line-height:1.6;color:#42506a;margin:0}
 '''
 k = out.rindex('</style>', 0, out.index('<section')); out = out[:k] + css + out[k:]
