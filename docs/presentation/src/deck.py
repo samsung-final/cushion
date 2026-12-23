@@ -17,8 +17,8 @@ pd = lambda i, a=.2, b=.15: f'--pd:{a + i * b:.2f}s'
 
 # 2 조원 소개
 # 12/22 디자인 다시: 사진 카드
-team = [('김정찬', True, ['데이터 파이프라인', '감정 변환 모델'], 'kim'), ('방현수', False, ['욕설·협박 필터', '대시보드'], 'bang'),
-        ('최현서', False, ['잡음 제거', '검증·시연'], 'choi'), ('차희성', False, ['자막(STT)', '대시보드'], 'cha')]
+team = [('김정찬', True, ['데이터 파이프라인', '감정 변환 모델'], 'kim'), ('방현수', False, ['욕설·협박 필터', '관리자 대시보드'], 'bang'),
+        ('최현서', False, ['잡음 제거', '검증·시연'], 'choi'), ('차희성', False, ['자막(STT)', '상담원 대시보드'], 'cha')]
 # 12/22 다시: 같은 크기 사진 카드 4장. 눈높이·어깨선은 cut/norm.py가 같은 캔버스(266x330의 3배)에 맞춰 둠. 실루엣도 같은 기준
 _sil = ('<svg viewBox="0 0 266 330" aria-hidden="true"><g fill="#b4c9ea"><ellipse cx="133" cy="126" rx="72" ry="103"/>'
         '<path d="M0 330V276C42 258 84 256 97 232V200H169V232C182 256 224 258 266 276V330Z"/></g></svg>')
@@ -35,8 +35,8 @@ tl = ''.join(f'<div class="mk24{" st24" if t else ""}" style="left:{X(d)}' + (f'
              for d, lab, t in marks)
 weeks = [('1주', '11/30~12/6', '사전 검증', ['한국어 감정 판별 검증', '목소리 변환 1차 시험', '욕설 가리기 시험']),
          ('2주', '12/7~12/13', '핵심 모델 개발', ['실시간 목소리 변환', '판별·변환·욕설 묵음 통합', '운영 DB 설계']),
-         ('3주', '12/14~12/20', '전체 연결', ['통화 기록 파이프라인', '상담원·관리자 화면', '잡음 제거·자막·협박 알림']),
-         ('4주', '12/21~12/24', '검증·보완', ['동시 통화 한계 측정', '불쾌감 A/B 테스트', '결과 반영 재학습'])]
+         ('3주', '12/14~12/20', '시스템 통합', ['통화 기록 파이프라인', '상담원·관리자 화면', '잡음 제거·자막·협박 알림']),
+         ('4주', '12/21~12/24', '검증·보완', ['성능 측정', '불쾌감 A/B 테스트', '결과 반영 재학습'])]
 wk = ''.join(f'<div class="w24 pop" style="{pd(i, .9)}"><div class="wh24"><b>{w}</b><span class="tnum">{dt}</span></div><h3>{g}</h3><ul>'
              + ''.join(f'<li>{x}</li>' for x in xs) + '</ul></div>' for i, (w, dt, g, xs) in enumerate(weeks))
 p_sched = sec('sc24', '진행 일정 <span class="tnum" style="display:inline;color:var(--gray)">(11/30~12/24)</span>', f'<div class="tl24"><div class="ln24"><u></u></div>{tl}</div><div class="ws24">{wk}</div>')
@@ -669,6 +669,10 @@ cut('p2', r'<div class="src2">재연 통화:.*?</div>')
 cut('p2', r'<p>전화를 받는 쪽은 결국 귀로 다 듣습니다\..*?</p>')
 cut('p21', r'<div class="disc">재연 통화 녹음\..*?</div>')
 cut('p22', r'<div class="l1 pop"[^>]*>방금 보신 것</div>')
+_o, _n = '같은 고함, 같은 욕설.<br>상담원의 귀에는 <em>다르게</em> 닿습니다.', '한번 들은 말은 지울 수 없습니다.<br>그래서 <em>듣기 전에</em> 덜어 내 드리고 싶습니다.'
+assert MG['p22'].count(_o) == 1; MG['p22'] = MG['p22'].replace(_o, _n)
+_o = '같은 고함, 같은 욕설인데, 상담원의 귀에는 다르게 닿습니다.'
+assert MG['notes'][21].count(_o) == 1; MG['notes'][21] = MG['notes'][21].replace(_o, '한번 들은 말은 지울 수 없습니다. 그래서 듣기 전에 덜어 내 드리고 싶습니다.')
 order = [old(1), MG['p2'], p_team, p_sched, toc, old(3), old(4), old(5).replace('<h3>일본 SoftVoice</h3>', '<h3>일본 소프트뱅크</h3>'), old(6), old(9), old(10), old(12).replace('img_1215/agent_', 'img_1224/agent_'), old(13).replace('img_1215/admin.jpg', 'img_1224/admin.jpg').replace('위험 단계와 10분 폭언 노출 순 정렬', '위험 단계와 1시간 폭언 노출 순 정렬'),
          p_arch, old(14), p_db, p_mdl, p_perf, p_eff, p_lim, MG['p21'], MG['p22'], old(19), apx, a22, a23, a24, a25, old(26), p_sv]
 N = len(order); assert N == 30   # 12/22 보조 기능(옛 11쪽) 뺌: 상황별 음성 처리와 겹침
