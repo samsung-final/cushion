@@ -3,7 +3,7 @@
     python docs/presentation/src/build.py                      # media/에 있는 것만 넣음 → 쿠션_최종발표_발표용.html (Git 제외)
     python docs/presentation/src/build.py --no-media           # 녹음·영상 없이 → 쿠션_최종발표.html (저장소에 올리는 것)
 
-media/ (Git 제외): demo.mp4, softvoice_anger.mp4, call_open.mp3, call_raw.mp3, call_cushion.mp3
+media/ (Git 제외): demo.mp4, softvoice_anger.mp4, call_open.mp3, call_raw.mp3, call_cushion.mp3, call_rvc.mp3
 """
 import base64
 import os
@@ -51,7 +51,7 @@ def audio(m):
 
 
 s, n = re.subn(r"\{\{AUDIO:(\w+)\}\}", audio, s)
-assert n == 3
+assert n == 5
 if not media("call_open.mp3"):        # 녹음이 없으면 재생 버튼 대신 안내
     s = s.replace("</body>", """<script>document.querySelectorAll('.xl3 .play').forEach(b=>{b.disabled=true;b.style.pointerEvents='none';b.querySelector('span').textContent='통화 녹음은 저장소에 없음'})</script></body>""")
 
