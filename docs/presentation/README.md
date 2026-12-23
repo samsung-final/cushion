@@ -30,7 +30,8 @@ python3 docs/presentation/src/build.py              # 쿠션_최종발표_발표
 | `src/build.py` | 그림·글꼴·영상·녹음을 HTML 하나에 넣음 |
 | `src/base_1215.html` | 12/15 발표본. 그대로 쓰는 쪽을 여기서 가져온다 |
 | `src/rvc_bars.json` | 31쪽 RVC 소리의 파형 높이 |
-| `src/merge.json` | 최현서 발표본에서 합친 2·21·22쪽과 발표자 노트 |
+| `src/merge.json` | 최현서 발표본에서 합친 2·21·22쪽 |
+| `src/notes.json` | 쪽별 발표자 노트(발표 대본). 24–30쪽은 대본 없음 |
 
 ## 발표에 쓴 수치의 출처
 

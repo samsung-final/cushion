@@ -682,7 +682,6 @@ a25 = apage('잡음 제거, 자막', '상담원이 잘 듣고, 놓친 말은 글
 # 12/22 요청: 최현서 발표본과 합침 (2쪽 통화 듣기, 21쪽 쿠션 켜고 끄기, 22쪽 마무리, 발표자 노트)
 import json
 MG = json.load(open(D + 'merge.json', encoding='utf-8'))
-MG['notes'][2] = MG['notes'][2].replace('저 최현서가', '최현서가')
 # 12/22 요청: 2쪽 출처 줄·끝 문장, 21쪽 설명 줄, 22쪽 '방금 보신 것' 뺌
 def cut(k, pat):
     MG[k], n = re.subn(pat, '', MG[k], flags=re.S); assert n == 1, (k, pat, n)
@@ -692,8 +691,6 @@ cut('p21', r'<div class="disc">재연 통화 녹음\..*?</div>')
 cut('p22', r'<div class="l1 pop"[^>]*>방금 보신 것</div>')
 _o, _n = '같은 고함, 같은 욕설.<br>상담원의 귀에는 <em>다르게</em> 닿습니다.', '한번 들은 말은 지울 수 없습니다.<br>그래서 <em>듣기 전에</em> 덜어 내 드리고 싶습니다.'
 assert MG['p22'].count(_o) == 1; MG['p22'] = MG['p22'].replace(_o, _n)
-_o = '같은 고함, 같은 욕설인데, 상담원의 귀에는 다르게 닿습니다.'
-assert MG['notes'][21].count(_o) == 1; MG['notes'][21] = MG['notes'][21].replace(_o, '한번 들은 말은 지울 수 없습니다. 그래서 듣기 전에 덜어 내 드리고 싶습니다.')
 # 31 RVC 변환: 21쪽을 그대로 쓰고 켰을 때 소리·파형·글만 RVC 것으로 (소리 = v2_분노부터계속.wav 75.5초부터, 21쪽과 같은 구간)
 p_rvc = MG['p21']
 for _a, _b in ((r'\{\{AUDIO:call_cushion\}\}', '{{AUDIO:call_rvc}}'),
@@ -704,15 +701,12 @@ for _a, _b in ((r'\{\{AUDIO:call_cushion\}\}', '{{AUDIO:call_rvc}}'),
     p_rvc, _n = re.subn(_a, _b, p_rvc); assert _n == 1, (_a, _n)
 order = [old(1), MG['p2'], p_team, p_sched, toc, old(3), old(4), old(5).replace('<h3>일본 SoftVoice</h3>', '<h3>일본 소프트뱅크</h3>'), old(6), old(9), old(10), old(12).replace('img_1215/agent_', 'img_1224/agent_'), old(13).replace('img_1215/admin.jpg', 'img_1224/admin.jpg').replace('위험 단계와 10분 폭언 노출 순 정렬', '위험 단계와 1시간 폭언 노출 순 정렬'),
          p_arch, old(14), p_db, p_mdl, p_perf, p_eff, p_lim, MG['p21'], MG['p22'], old(19), apx, a22, a23, a24, a25, old(26), p_data, p_rvc, p_sv]
-_o = '듣기 전에 보호하고, 신고하지 않아도 자동으로 알리고, 법적 의무 대응을 돕습니다.'
-assert MG['notes'][18].count(_o) == 1; MG['notes'][18] = MG['notes'][18].replace(_o, '상담원은 폭언을 듣기 전에 보호받고, 관리자는 휴식이 필요한 상담원을 바로 확인하고, 회사는 법적 의무에 대응할 수 있습니다.')
-_o = '감정 소모가 줄면 퇴사도 줄어듭니다.'
-assert MG['notes'][18].count(_o) == 1; MG['notes'][18] = MG['notes'][18].replace(_o, '이 세 가지가 모이면 상담원 이직이 줄어들 것으로 기대합니다.')
-MG['notes'][29:29] = ['', 'RVC는 목소리만 다른 사람으로 바꾸는 방식이라 발음은 또렷하지만 화난 말투가 남습니다. 그래서 쿠션은 먼저 차분하게 바꾸는 모델을 거칩니다.']
 N = len(order); assert N == 32   # 12/22 보조 기능(옛 11쪽) 뺌: 상황별 음성 처리와 겹침
 order = [re.sub(r'(class="pg tnum">)[^<]*(<)', lambda m, k=k: f'{m[1]}{k:02d} / {N}{m[2]}', x) for k, x in enumerate(order, 1)]
+# 12/23 요청: 발표자 노트 = 노션 발표 대본 (24~30쪽은 대본 없음)
+NOTES = json.load(open(D + 'notes.json', encoding='utf-8'))
 order = [re.sub(r' data-note="[^"]*"', '', x) for x in order]
-order = [x.replace('<section ', f'<section data-note="{n}" ', 1) for x, n in zip(order, MG['notes'], strict=True)]
+order = [x.replace('<section ', f'<section data-note="{n}" ', 1) for x, n in zip(order, NOTES, strict=True)]
 out = s[:M[0].start()] + '\n'.join(order) + s[M[-1].end():]
 
 css = '''
@@ -811,6 +805,6 @@ out = out.replace(_link, '<style>@font-face{font-family:"Pretendard Variable";fo
                   'src:url(data:font/woff2;base64,' + _b64.b64encode(open(_FONT, 'rb').read()).decode() + ') format("woff2-variations")}</style>')
 assert out.count('F 전체 화면</div>') == 1 and out.count('</body>') == 1
 out = out.replace('F 전체 화면</div>', 'F 전체 화면 · N 발표자 노트</div>').replace('</body>', MG['nd'] + '</body>')
-i = out.rindex('</style>'); out = out[:i] + '\n/* 합친 페이지 */\n' + MG['css'] + '\n.xl3.done .play{opacity:0!important;transition:opacity .3s}\n@media print{.notes{display:none!important}}\n' + out[i:]
+i = out.rindex('</style>'); out = out[:i] + '\n/* 합친 페이지 */\n' + MG['css'] + '\n.xl3.done .play{opacity:0!important;transition:opacity .3s}\n#nt{white-space:pre-line}\n@media print{.notes{display:none!important}}\n' + out[i:]
 open(D + 'deck.html', 'w', encoding='utf-8').write(out)
 print('slides', N, len(out))
